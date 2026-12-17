@@ -35,8 +35,12 @@ same file location, frontmatter template, escaping and dedupe-by-id, so the writ
 one file can never drift apart. See the queue section below for the stable-ID scheme and what makes a
 failure merely FAILED versus unreachable.
 
-THE ENGINE PATH (issue #60). An assertion runs from its fact file's directory, with
-KB_ENGINE_ROOT set to the engine this script belongs to, overriding any value the caller
+WHERE AN ASSERTION RUNS (issue #274). Each assertion runs in its own fresh temporary directory,
+removed afterwards, with stdin closed, so a tool that writes into its working directory cannot
+litter the library and a check that reads stdin cannot swallow the caller's. KB_FACT_DIR names the
+fact file's directory for the rare check that needs it.
+
+THE ENGINE PATH (issue #60). An assertion runs with KB_ENGINE_ROOT set to the engine this script belongs to, overriding any value the caller
 had. A library may be registered anywhere (ADR-0014), so an assertion that tests an engine
 script names it as "$KB_ENGINE_ROOT/scripts/<name>"; a relative `../../scripts` reaches the
 engine only while the library sits at <engine>/kb/<name>, and elsewhere fails as though the
@@ -248,8 +252,9 @@ def main(argv) -> int:
         env = assertion_env(empty_home) if unattended else {**os.environ, "KB_ENGINE_ROOT": str(ENGINE)}
         for s in selected:
             try:
-                r = subprocess.run(s.cmd, shell=True, cwd=s.file.parent, env=env,
-                                   capture_output=True, text=True, timeout=120)
+                with tempfile.TemporaryDirectory(prefix="kb-verify-run-") as cwd:
+                    r = subprocess.run(s.cmd, shell=True, cwd=cwd, env={**env, "KB_FACT_DIR": str(s.file.parent)},
+                                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
             except subprocess.TimeoutExpired:
                 r = None
             results.append((s, r))

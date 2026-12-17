@@ -6,6 +6,17 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `kb-verify --apply` never restamps a `CONFLICTED` section, and lists the ones it skipped in its
+  summary. A passing `Recheck:` under a disputed section was restamped like any other, manufacturing a
+  stamp CONVENTIONS §7 says certifies nothing. The Recheck still runs and is reported. `kbengine.lease`'s
+  `Stamp` gains `conflicted`. Part of #276: the other gaps there (what a Recheck under a `CONFLICTED`
+  section means, running it on every scheduled pass, and its place in coverage) wait for contract work.
+- `kb-verify` runs each assertion in its own temporary directory, removed afterwards, with stdin closed
+  (#274). `KB_FACT_DIR` names the fact file's directory for a check that needs it. A tool that writes
+  into its working directory no longer leaves a file in the library, and a check that reads stdin no
+  longer swallows the caller's. CONVENTIONS §7 says so and adds that a Recheck must not write outside its
+  temporary directory. No Recheck in the registered libraries reads its working directory. No contract
+  version changes: what a library must hold is as before (CONVENTIONS §14).
 ## v0.6.1 — 2026-11-25
 
 Changes since v0.6.0. A patch release: no script, skill, agent or contract changes. This engine

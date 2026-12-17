@@ -1068,6 +1068,31 @@ case_run "--apply leaves a CONFLICTED section's stamp as it was (#276)" 0 "Verif
 case_run "a CONFLICTED section's passing Recheck still runs (#276)" 0 "PASS widgets.md § Colour" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes
 
+# #274: an assertion runs in a fresh temporary directory with stdin closed; KB_FACT_DIR names the
+# fact file's directory. A tool that writes into its cwd cannot litter the library, and a check
+# that reads stdin cannot swallow the caller's.
+build_clean "$TMP/vcwd"
+printf 'Recheck: touch litter.txt\n' >> "$TMP/vcwd/widgets.md"
+"$ENGINE/scripts/kb-verify" "$TMP/vcwd" --all --yes >/dev/null 2>&1
+case_run "a Recheck's cwd is not the fact file's directory: nothing it writes lands there (#274)" 0 "" -- \
+  test ! -e "$TMP/vcwd/litter.txt"
+build_clean "$TMP/vcwd2"
+printf 'Recheck: [ ! -e widgets.md ] && [ -f "$KB_FACT_DIR/widgets.md" ] && [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vcwd2" >> "$TMP/vcwd2/widgets.md"
+case_run "a Recheck runs outside the fact file's directory, which KB_FACT_DIR names (#274)" 0 "PASS widgets.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vcwd2" --all --yes
+case_run "KB_FACT_DIR is set for an unattended run too (#274)" 0 "PASS widgets.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vcwd2" --all --yes --unattended
+build_clean "$TMP/vstdin"
+printf 'Recheck: [ -z "$(cat)" ]\n' >> "$TMP/vstdin/widgets.md"
+case_run "a Recheck cannot read the caller's stdin (#274)" 0 "PASS widgets.md § Limits" -- \
+  bash -c 'echo caller-input | "$1" "$2" --all --yes' _ "$ENGINE/scripts/kb-verify" "$TMP/vstdin"
+build_clean "$TMP/vsubdir"
+mkdir "$TMP/vsubdir/sub"; cp "$TMP/vsubdir/widgets.md" "$TMP/vsubdir/sub/inner.md"
+sed -i 's/^name: widgets$/name: inner/' "$TMP/vsubdir/sub/inner.md"
+printf 'Recheck: [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vsubdir/sub" >> "$TMP/vsubdir/sub/inner.md"
+case_run "KB_FACT_DIR is the directory of the file that holds the Recheck (#274)" 0 "PASS sub/inner.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vsubdir" --all --yes
+
 # Rechecks that cannot fail (issues #34, #41): a doc-review assertion that greps a page for its
 # own title, or one sentence reused across many sections, passes while the page exists. Found
 # statically, on every run, with nothing fetched or executed; reported, never a failure.
@@ -1365,7 +1390,7 @@ The service listens on port 9090.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=9090$' system-config.txt
+Recheck: grep -q '^port=9090$' $KB_FACT_DIR/system-config.txt
 EOF
 
 fm stale-true general > "$TMP/vfixture/stale-true.md"
@@ -1378,7 +1403,7 @@ The service listens on port 8080.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=8080$' system-config.txt
+Recheck: grep -q '^port=8080$' $KB_FACT_DIR/system-config.txt
 EOF
 
 fm fresh-fact general > "$TMP/vfixture/fresh-fact.md"
@@ -1446,7 +1471,7 @@ The service listens on port 8080.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=8080$' system-config.txt
+Recheck: grep -q '^port=8080$' $KB_FACT_DIR/system-config.txt
 EOF
 printf -- '- [stale-true](stale-true.md) — a stale, true fact\n' >> "$TMP/vfixture-noapply/INDEX.md"
 "$ENGINE/scripts/kb-verify" "$TMP/vfixture-noapply" --yes >/dev/null 2>&1
@@ -1464,7 +1489,7 @@ case_run "queue: a failing assertion under --yes writes exactly one entry" 0 "" 
   sh -c "[ \$(grep -c '^- id:' '$VQ') = 1 ]"
 case_run "queue: entry names the failing file" 0 "" -- grep -qF 'file: "stale-wrong.md"' "$VQ"
 case_run "queue: entry names the section" 0 "" -- grep -qF 'section: "Port"' "$VQ"
-case_run "queue: entry carries the assertion" 0 "" -- grep -qF "grep -q '^port=9090\$' system-config.txt" "$VQ"
+case_run "queue: entry carries the assertion" 0 "" -- grep -qF "grep -q '^port=9090\$' \$KB_FACT_DIR/system-config.txt" "$VQ"
 case_run "queue: entry carries the stamp it carried when it failed" 0 "" -- \
   grep -qF 'stamp: "2026-01-01 · by: human · method: query"' "$VQ"
 case_run "queue: entry is open, for a human to triage" 0 "" -- grep -qF 'status: "open"' "$VQ"
@@ -2994,7 +3019,7 @@ printf 'port=8080\n' > "$X/kb/fx/system-config.txt"
 fm service-port general > "$X/kb/fx/service-port.md"
 printf '%s\n' '# Service Port' '' '## Port' '' 'The service listens on port 9090.' '' \
   'Source: manual' 'Verified: 2026-01-01 · by: human · method: query' \
-  "Recheck: grep -q '^port=9090\$' system-config.txt" >> "$X/kb/fx/service-port.md"
+  "Recheck: grep -q '^port=9090\$' \$KB_FACT_DIR/system-config.txt" >> "$X/kb/fx/service-port.md"
 printf -- '- [service-port](service-port.md) — the port the service listens on\n' >> "$X/kb/fx/INDEX.md"
 cp "$X/kb/fx/service-port.md" "$X/service-port.before"
 watch_snapshot "$X/snap/baseline.html" 255 "Home" 2026-01-01

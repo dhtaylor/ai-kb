@@ -472,11 +472,14 @@ Verified: 2026-09-19 · by: agent · method: query
   shell and should carry none. **An assertion that cannot fail is worse than none**: it manufactures
   freshness on a schedule.
 
-  An assertion runs from its fact file's directory with `KB_ENGINE_ROOT` set to the engine running
-  it. One that tests an engine script names it as `"$KB_ENGINE_ROOT/scripts/<name>"`, never by a
-  relative path out of the library: a library can be registered anywhere (§2), so `../../scripts`
-  holds only in the default layout and elsewhere fails as though the fact were stale. `kb-verify`
-  reports such a path on every run.
+  An assertion runs in its own temporary directory, created for it and removed afterwards, with
+  stdin closed. `KB_FACT_DIR` names the fact file's directory, for the rare check that needs it, and
+  `KB_ENGINE_ROOT` is set to the engine running it. A Recheck must not write outside its temporary
+  directory: a tool that writes into its working directory cannot litter the library, and a check
+  that reads stdin gets end of file. One that tests an engine script names it as
+  `"$KB_ENGINE_ROOT/scripts/<name>"`, never by a relative path out of the library: a library can be
+  registered anywhere (§2), so `../../scripts` holds only in the default layout and elsewhere fails
+  as though the fact were stale. `kb-verify` reports such a path on every run.
 
   The command must parse: `check-kb` runs `/bin/sh -n -c` on it (the shell `kb-verify` runs it under)
   and fails one the shell rejects, at every contract version. The assertion is one line, so a quoted
