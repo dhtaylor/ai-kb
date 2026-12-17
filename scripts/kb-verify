@@ -85,7 +85,8 @@ Usage: kb-verify <library-or-tree> [--yes] [--apply] [--all] [--budget N] [--una
   --unattended  for a scheduled run: skip `Recheck (attended):` assertions, and run the rest
              with an empty HOME and only the caller's PATH, KB_ENGINE_ROOT and proxy settings, so no cached
              login or exported credential is reachable (CONVENTIONS §7). Refuses --apply.
-  --apply    restamp sections whose assertion passed (today, by: agent, method: query)
+  --apply    restamp sections whose assertion passed (today, by: agent, method: query), except a
+             CONFLICTED section, which is listed as skipped: its stamp certifies nothing (§7)
   --all      every section with an assertion, not only the stale ones
   --budget N override the domain's verifier_budget
 A FAILED assertion (only ever reachable with --yes) is queued to the owning library's
@@ -267,17 +268,24 @@ def main(argv) -> int:
                         if line:
                             print(f"         {line}")
 
-    if passed and "--apply" in flags:
-        for s in passed:
+    held = [s for s in passed if s.conflicted] if "--apply" in flags else []
+    passed_ok = [s for s in passed if s not in held]
+    if held:
+        print(f"\n  skipped {len(held)} CONFLICTED section(s): a stamp on a disputed section certifies "
+              f"nothing (§7), so a passing Recheck there is never restamped:")
+        for s in held:
+            print(f"    {s.file.relative_to(root)} § {s.heading}")
+    if passed_ok and "--apply" in flags:
+        for s in passed_ok:
             lines = s.file.read_text().split("\n")
             lines[s.line] = f"Verified: {clock.today()} · by: agent · method: query"
             s.file.write_text("\n".join(lines))
-        for f in {s.file for s in passed}:
+        for f in {s.file for s in passed_ok}:
             move_floor(f)
-        print(f"\n  restamped {len(passed)} section(s) to {clock.today()} (by: agent — kb-verify is an agent, "
+        print(f"\n  restamped {len(passed_ok)} section(s) to {clock.today()} (by: agent — kb-verify is an agent, "
               f"whatever ran the assertion)")
-    elif passed:
-        print(f"\n  {len(passed)} section(s) still hold. Not restamped — pass --apply for that.")
+    elif passed_ok:
+        print(f"\n  {len(passed_ok)} section(s) still hold. Not restamped — pass --apply for that.")
 
     if failed:
         print(f"\n  {len(failed)} assertion(s) FAILED. Nothing was edited, deliberately: the fact may be")

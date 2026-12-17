@@ -29,7 +29,7 @@ also passes each through queue.stored, since the queue escapes, truncates and de
     Stamp              file, heading, line (0-based, of the Verified: line), date, by, method, cmd (the
                        Recheck: command or None), attended, lint (the lint's finding kinds, a tuple),
                        failed (an open stale-recheck record covers this stamp), asserted, age (days),
-                       lease (days), lease_label, due.
+                       lease (days), lease_label, due, conflicted (its section is CONFLICTED).
 
 An asserted stamp is a passing Recheck:, attended or not, whoever wrote it. "Passing" means two things
 and no more: the lint does not flag the assertion (lint is empty), and no open stale-recheck record in
@@ -90,6 +90,7 @@ class Stamp:
     lease: object        # days, or None without a horizon
     lease_label: object  # None without a horizon
     due: bool
+    conflicted: bool = False   # its section is CONFLICTED (§8): a stamp there certifies nothing (§7)
 
 
 @dataclass(frozen=True)
@@ -167,7 +168,8 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
                 {"file": f.path, "heading": sec.title if sec.level else "(file)", "line": st.line - 1,
                  "date": datetime.date.fromisoformat(st.date), "by": st.by or "agent",
                  "method": st.method or "unknown", "cmd": st.recheck and st.recheck.cmd,
-                 "attended": bool(st.recheck and st.recheck.attended)} for st in sec.stamps]))
+                 "attended": bool(st.recheck and st.recheck.attended),
+                 "conflicted": sec.conflicted} for st in sec.stamps]))
     open_failed = _failed(tree)
     found = lint.assess(tree.root, [r for _, rows in parsed for r in rows if r["cmd"]])
 
@@ -185,7 +187,7 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
             made.append(Stamp(r["file"], r["heading"], r["line"], r["date"], r["by"], r["method"],
                               r["cmd"], r["attended"], kinds, failed, asserted, age, days,
                               None if horizon is None else _label(r["cmd"], kinds, failed, asserted),
-                              days is not None and age > days))
+                              days is not None and age > days, r["conflicted"]))
         stamps += made
         if sec.sourced:
             sourced += 1

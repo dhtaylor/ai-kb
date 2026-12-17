@@ -1057,6 +1057,17 @@ patch "$TMP/vmethod/widgets.md" 's/^Verified: .*$/Verified: 2026-01-01 · by: ag
 case_run "--apply restamp records method: query" 0 "by: agent · method: query" -- \
   grep -F "Verified: $KB_TODAY" "$TMP/vmethod/widgets.md"
 
+# Part of #276: a CONFLICTED section's stamp certifies nothing (§7), so a passing Recheck under one
+# is run and reported but --apply never restamps it, and the summary names what it skipped.
+build_clean "$TMP/vconf"
+printf '\n## Colour\n\nstatus: CONFLICTED · since: 2026-01-01\n\nClaim A: red. Claim B: blue.\n\nSource: manual\nVerified: 2026-01-01 · by: agent · method: manual\nRecheck: true\n' >> "$TMP/vconf/widgets.md"
+case_run "--apply skips a CONFLICTED section whose Recheck passes, and names it (#276)" 0 "skipped 1 CONFLICTED section(s)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes --apply
+case_run "--apply leaves a CONFLICTED section's stamp as it was (#276)" 0 "Verified: 2026-01-01" -- \
+  grep -F "Verified: 2026-01-01" "$TMP/vconf/widgets.md"
+case_run "a CONFLICTED section's passing Recheck still runs (#276)" 0 "PASS widgets.md § Colour" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes
+
 # Rechecks that cannot fail (issues #34, #41): a doc-review assertion that greps a page for its
 # own title, or one sentence reused across many sections, passes while the page exists. Found
 # statically, on every run, with nothing fetched or executed; reported, never a failure.
