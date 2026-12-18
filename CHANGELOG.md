@@ -9,7 +9,10 @@ engine release it was last verified against in its own release notes.
 - `check-secrets` no longer flags an Azure Pipelines task reference, a line that is only `task: <Name>@<N>`
   such as `- task: UsePythonVersion@0` (part of #184; lint-allow: example). A random token after `task:`, the same
   `Name@N` under another key and a `user:pass@host` credential are still flagged.
-
+- `check-secrets --all` scans a history blob whose path contains a space (#284). It kept only
+  two-field `rev-list --objects` lines, so a secret in `my notes.txt` was missed while the same
+  one in `plain.txt` was caught. The path is now everything after the first space, shared with
+  `--range`. Output for a path without a space is unchanged.
 - `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
   under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
   `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read
