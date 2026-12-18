@@ -3285,6 +3285,24 @@ case_run "--range with an unknown revision is exit 2 (#277)" 2 "not a commit" --
   sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range nonesuch HEAD"
 case_run "--range without both revisions is exit 2 (#277)" 2 "usage" -- \
   sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range HEAD"
+# #184 (point 4): an Azure Pipelines task reference `task: <Name>@<N>` is not a credential, and a
+# real one of that shape still is. The random values are assembled at run time, as above.
+ado="$TMP/ado"; mkdir -p "$ado"
+printf 'steps:\n  - task: UsePythonVersion@0\n  - task: PublishBuildArtifacts@1\n    inputs:\n      versionSpec: 3.x\n' > "$ado/ok.yml"
+case_run "an Azure Pipelines task reference is not flagged (#184)" 0 "clean" -- \
+  "$ENGINE/scripts/check-secrets" --file "$ado/ok.yml"
+printf 'steps:\n- task: %s%s@5\n' "Xk9mP2vL8qR4" "zT7wN3" > "$ado/random-task.yml"
+case_run "a random token after task: is still flagged (#184)" 1 "SECRET?" -- \
+  "$ENGINE/scripts/check-secrets" --file "$ado/random-task.yml"
+printf 'steps:\n- connect: UsePythonVersion@0\n' > "$ado/other-key.yml"
+case_run "the same name@N under another key is still flagged (#184)" 1 "SECRET?" -- \
+  "$ENGINE/scripts/check-secrets" --file "$ado/other-key.yml"
+printf 'conn = admin:%s%s@dbhost\n' "Xk9mP2vL8qR4" "zT7w" > "$ado/userpass.txt"
+case_run "a user:pass@host credential is still flagged (#184)" 1 "SECRET?" -- \
+  "$ENGINE/scripts/check-secrets" --file "$ado/userpass.txt"
+printf 'steps:\n- task: UsePythonVersion@%s %s%s\n' "0" "Xk9mP2vL8qR4" "zT7wN3pQ5s" > "$ado/trailing.yml"
+case_run "a task line carrying anything after the reference is still scanned (#184)" 1 "SECRET?" -- \
+  "$ENGINE/scripts/check-secrets" --file "$ado/trailing.yml"
 # ------------------------------------------------------------ grade-routing ----
 # The agent tier of the routing check, graded from a subagent transcript's tool calls. The
 # transcripts are SYNTHETIC: assistant records whose message.content holds tool_use blocks,

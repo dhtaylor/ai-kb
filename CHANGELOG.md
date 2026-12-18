@@ -6,6 +6,10 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `check-secrets` no longer flags an Azure Pipelines task reference, a line that is only `task: <Name>@<N>`
+  such as `- task: UsePythonVersion@0` (part of #184; lint-allow: example). A random token after `task:`, the same
+  `Name@N` under another key and a `user:pass@host` credential are still flagged.
+
 - `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
   under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
   `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read
