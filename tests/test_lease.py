@@ -211,7 +211,9 @@ class Lint(Lib):
 
 class Unjudged(Lib):
     """#275: a fetching assertion no heuristic can read is reported, and demotes nothing."""
-    PY = "curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
+    PY = ("curl -fsSL https://example.com/a | python3 -c 'import sys; "
+          "sys.exit(0 if \"Each gadget weighs two hundred grams\" in sys.stdin.read() else 1)'")
+    SHORT = "curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
 
     def test_it_is_listed_and_the_stamp_stays_asserted_on_the_full_horizon(self):
         self.write("widgets.md", section("Py", 20, recheck=self.PY), section("Plain", 20, recheck="true"))
@@ -222,6 +224,15 @@ class Unjudged(Lib):
         self.assertEqual((py.lint, py.asserted, py.lease, py.lease_label), ((), True, 90, "full horizon"))
         self.assertEqual(tuple(got.coverage), (2, 2))
         self.assertEqual(got.weak, ())
+
+    def test_a_short_inline_literal_is_weak_and_demotes_the_stamp(self):
+        """#289: the same fetch with a short asserted literal is WEAK short-fragment: unasserted, short lease."""
+        self.write("widgets.md", section("Py", 20, recheck=self.SHORT))
+        got = self.sweep()
+        py = self.stamp(got, "Py")
+        self.assertEqual((py.lint, py.asserted, py.lease, got.unjudged), (("short-fragment",), False, 9, ()))
+        self.assertEqual(len(got.weak), 1)
+        self.assertEqual(tuple(got.coverage), (0, 1))
 
 
 class Sections(Lib):

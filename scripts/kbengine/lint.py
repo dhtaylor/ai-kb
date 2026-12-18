@@ -82,6 +82,57 @@ def grep_mode(options: list) -> str:
     return mode
 
 
+PY_INTERP = re.compile(r"python[\d.]*$")
+AWK_INTERP = re.compile(r"[gmn]?awk$")
+STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"|'((?:[^'\\\n]|\\.)*)'")
+AWK_REGEX = re.compile(r"/((?:[^/\\\n]|\\.)+)/")
+
+
+def inline_bodies(cmd: str):
+    """[(kind, body)] for each inline `python -c BODY` (flags may precede -c) and `awk [options] BODY`
+    in the command, the shell's own quoting removed (so the `'"'"'` idiom reads as the quote it
+    stands for); None when the command cannot be split. No other reading of the command (#289)."""
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        toks = list(lex)
+    except ValueError:
+        return None
+    out = []
+    for i, tok in enumerate(toks):
+        name = tok.rsplit("/", 1)[-1]
+        if PY_INTERP.match(name):
+            j = i + 1
+            while j < len(toks) and toks[j].startswith("-") and toks[j] != "--":
+                if re.fullmatch(r"-[A-Za-z]*c", toks[j]):
+                    if j + 1 < len(toks):
+                        out.append(("python", toks[j + 1]))
+                    break
+                j += 2 if toks[j] in ("-W", "-X") else 1
+        elif AWK_INTERP.match(name):
+            j = i + 1
+            while j < len(toks) and toks[j].startswith("-") and toks[j] != "--":
+                if toks[j] in ("-f", "--file"):
+                    break                               # a program file: no inline body
+                j += 2 if toks[j] in ("-F", "-v", "-e") else 1
+            else:
+                if j < len(toks):
+                    out.append(("awk", toks[j] if toks[j] != "--" else (toks[j + 1:j + 2] or [""])[0]))
+    return out
+
+
+def inline_literals(cmd: str) -> list:
+    """The quoted string literals (and awk /regex/ literals) in the command's inline python -c / awk
+    bodies, or [] when there is none or it cannot be read. A URL, and a literal with no letter or digit
+    (a separator), is not page text and is left out (#289)."""
+    lits = []
+    for kind, body in inline_bodies(cmd) or []:
+        lits += [a or b for a, b in STRING.findall(body)]
+        if kind == "awk":
+            lits += AWK_REGEX.findall(STRING.sub(" ", body))
+    return [l for l in lits if re.search(r"[A-Za-z0-9]", l) and not URL.fullmatch(l)]
+
+
 TAG = re.compile(r"<[^<>]*>")
 SEP = "\x00"
 
@@ -152,6 +203,8 @@ def _weak(root: pathlib.Path, sections: list) -> list:
     origin written to a temp library, is not a fetch, and nor is a local query (issue #185), and nor is
     a command whose every URL is under .invalid, .test or .example, which cannot
     resolve: a stubbed network call in an offline test of a script (#288).
+    An inline `python3 -c` or `awk` body is judged by its string literals (#289): exactly one literal of at most
+    SHORT_FRAGMENT words is WEAK as a short grep is; two or more, none, or a longer one stays "unjudged".
     A short pattern that binds two runs of text — split by markup, or outside -F by regex —
     tests a relation (a field and its value), not a title, and is not flagged; an
     alternation is as weak as its weakest branch (issue #65)."""
@@ -164,6 +217,19 @@ def _weak(root: pathlib.Path, sections: list) -> list:
             continue                # every URL is under a TLD that cannot resolve: nothing is contacted, so nothing is judged (#288)
         where = f"{s['file'].relative_to(root)} § {s['heading']}"
         if url and not frag:
+            # An inline python3 -c / awk body is read for its string literals (#289): when it holds exactly one
+            # and that is short, the check is as weak as a short grep and is reported WEAK, demoting. Asymmetric
+            # on purpose: several literals usually mean a structured or multi-part assertion, and one may be a
+            # message rather than the asserted text, so two or more, none, or one long one clear nothing and
+            # fall through to UNJUDGED (a weak check padded with other strings stays UNJUDGED: the accepted
+            # limit). Only ever demotes.
+            lits = inline_literals(cmd)
+            if len(lits) == 1 and len(lits[0].split()) <= SHORT_FRAGMENT:
+                only, n = lits[0], len(lits[0].split())
+                out.append(([s], "short-fragment",
+                            f"WEAK {where}: asserts {n} word{'s' if n != 1 else ''} ('{only[:60]}', the only string in an "
+                            f"inline python3 -c / awk body) — a title or identifier passes while the page exists"))
+                continue
             # A fetch whose result is asserted some other way (python3 -c, awk, jq) is not judged by any
             # heuristic here. Said, not passed silently (#275): a reviewer has to read it. It is no
             # finding, so the stamp stays asserted.
