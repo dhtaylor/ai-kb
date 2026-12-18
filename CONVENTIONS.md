@@ -14,7 +14,7 @@ keywords: [conventions, INDEX, router, slug, scope, verified, CONFLICTED, proven
 ---
 # Knowledge Conventions
 
-**Contract version 2.7** (§14). A library declares the version it was built to in its root `INDEX.md`
+**Contract version 2.8** (§14). A library declares the version it was built to in its root `INDEX.md`
 (§3); what each version adds is in §14. Supersedes [knowledge-conventions-v1](documents/legacy/knowledge-conventions-v1.md) (the inherited work-system contract, preserved at
 `documents/legacy/knowledge-conventions-v1.md`). v1 governed a single-root, annotation-only KB; v2 folds in
 the scope tiers, cross-root resolution, currency stamping, and retrieval contract required by the
@@ -233,9 +233,10 @@ last_swept: YYYY-MM-DD        # written by kb-audit at the end of a sweep, `neve
                               # It lives here, not in needs-attention.md, because a CLEAN sweep
                               # writes no queue file and would erase the evidence that it ran.
 links_to:                     # every library a [[library:slug]] link names, and the origin (git
-  <library>: <origin>         # remote, or the absolute path of a local-only library) it was linked
-                              # against (§5, contract 2.6). Required by a tree that links across
-                              # libraries; check-kb fails one missing.
+  <library>: <origin>         # remote, or the path of a local-only library: absolute, or `~/...`
+                              # when it sits under home) it was linked against (§5, contract 2.6).
+                              # Required by a tree that links across libraries; check-kb fails one
+                              # missing.
 ```
 
 A library's root `INDEX.md` may also carry one body line saying what the library does **not** hold,
@@ -332,10 +333,14 @@ for them.
   is a **dependency mismatch**: the links are not resolved, and it warns, naming both origins and the
   slugs, because whoever sees it cannot fix the library that links (ADR-0020).
 - **A local-only library's origin is its path.** A library with no remote (§2) is listed under
-  `links_to:` by its absolute path, as `kb-libraries` prints it, not a `~` form. The registry records
-  no origin for it, so `check-xlinks` compares nothing and resolves the links as for any library: a
-  path is a record of what was linked against, not a check, and it names a folder on one machine
-  only. Once the library has a remote and is registered with it, the path is another origin than the
+  `links_to:` by its path: absolute, as `kb-libraries` prints it, or `~/...` when it sits under the
+  home directory. The `~/` form exists because an absolute path under home carries the user name,
+  which `check-secrets` blocks as a personal identifier (`PII?`) in a commit. `check-xlinks` and
+  `kb-library` expand a leading `~` before they compare, so the two forms name one folder. Only a
+  leading `~` or `~/` is expanded, never `~user` or a `~` elsewhere, and either form applies at every
+  contract version (§14). The registry records no origin for a local-only library, so `check-xlinks`
+  compares nothing and resolves the links as for any library: a path is a record of what was linked
+  against, not a check, and it names a folder on one machine only. Once the library has a remote and is registered with it, the path is another origin than the
   URL, and the links are a dependency mismatch until `links_to:` is changed to the URL.
 - **Graceful absence is a distinction, not a leniency.** A link into a library that is **not installed**
   is a *soft dependency*: it warns, and agents continue. A link into a library that **is** installed but
@@ -497,6 +502,21 @@ Verified: 2026-09-19 · by: agent · method: query
   settings, so an unmarked assertion that needs a credential fails rather than reaching one
   ([ADR-0017](documents/decisions/0017-unattended-preparation-attended-decisions.md)).
 
+  **Under a `CONFLICTED` or `UNCORROBORATED` section (§8), a `Recheck:` is a tripwire, not a freshness
+  check.** It asserts that the dispute, or the single-source state, still stands: it exits 0 while
+  both conflicting sentences are on the page, or while the one source still says the value and no
+  authority does. A failure does not mean a fact went stale. It means a person should decide whether
+  the dispute is resolved, or the single source confirmed. `kb-verify` queues it as `category:
+  resolution-recheck`, not `stale-recheck`, which is how a failed check of a claim is queued and
+  demotes a stamp. Because a resolution is no question of age, a scheduled pass
+  (`kb-verify --yes --unattended`) runs every tripwire whatever its stamp's age, ahead of the stamps
+  due by age and within `verifier_budget`. Three consequences follow. A tripwire is never an asserted
+  stamp: it earns no full horizon and no place in assertion coverage (an `UNCORROBORATED` section
+  stays among the sourced ones, unasserted, and a `CONFLICTED` one is not served and was never among
+  them). `kb-verify --apply` never restamps one: a `CONFLICTED` stamp certifies nothing, and an
+  `UNCORROBORATED` section's check does not test its claim. And an `UNCORROBORATED` stamp past its
+  lease is stale like any word, for a person to re-read the source, since the tripwire does not.
+
   A `doc-review` assertion that fetches a page must grep **the sentence that states this section's
   claim** — not the page's title, its subject or an identifier (`DENY` on the DENY page passes
   while the page exists, which a source-liveness check already covers), and not one landing-page
@@ -551,7 +571,8 @@ Verified: 2026-09-19 · by: agent · method: query
   nobody reads twice. Both first sweeps read it that way and filed 11 such items; the category was
   underspecified, and this paragraph is the repair.
 - **Absent ≠ fresh.** A section with no stamp is `unknown`, and ranks **ahead of a merely stale one**
-  in the attention queue — absence hides more easily than age. "Ahead of stale" is the claim, not
+  in the attention queue — absence hides more easily than age. The one exception is a `PRACTICE`
+  section (§8, contract 2.8), to which currency does not apply. "Ahead of stale" is the claim, not
   "ahead of everything": a contradiction being actively served outranks both, and the full ordering
   belongs to the sweep that builds the queue.
   a sweep cannot flag what was never written.
@@ -561,10 +582,11 @@ Verified: 2026-09-19 · by: agent · method: query
   reads as freshness the file does not have.
 - **File frontmatter carries `verified:` as the floor** — the oldest stamp among the file's sections
   that are not `CONFLICTED` (a disputed section is not served, so its stamp certifies nothing a reader
-  can get), derived and lint-checked. Sweeps grep one field; the sections hold the truth.
+  can get) and not `PRACTICE` (§8), derived and lint-checked. Sweeps grep one field; the sections hold the truth.
 - **A floor over a gap is `unknown` too.** If any section that is not `CONFLICTED` cites a `Source:`
   and carries no stamp, the floor is `unknown`, however recent the other stamps: the oldest stamp
-  among the stamped sections says nothing about the one nobody checked. `check-kb` derives the floor
+  among the stamped sections says nothing about the one nobody checked. A `PRACTICE` section is not
+  one nobody checked: nothing can check it. `check-kb` derives the floor
   this way and fails a declared one that disagrees, or a stamp dated in the future; `kb-verify
   --apply` moves the floor when it restamps.
 
@@ -614,6 +636,31 @@ served as settled, and the caveat may never reach the answer. Instead:
 - **it is not a hedge.** A claim the file itself infers or has not tested is a hedge, served under
   `Not established in the knowledge base` (§10). `UNCORROBORATED` is a claim a source does state,
   where the weakness is the source's authority, not the reasoning.
+
+**Rules drawn from observation: `PRACTICE` (contract 2.8).** A library may hold practice rules folded
+from first-hand work sessions ("always report the denominator", "keep the retry path's guards in step
+with the primary path"). Their only `Source:` is the record of the session. There is no live system
+to query and no document to re-read, so §7's "no evidence, no re-stamp" rightly forbids dating
+them, and they stayed unstamped for good: every unstamped count carried them forever, and the real
+verification debt hid among them. Instead:
+
+- mark the section **inline** with `status: PRACTICE · since: YYYY-MM-DD`, under the narrowest
+  heading that holds the rule (the placement rule above applies to every status marker). `since:` is
+  the date it was folded in. It still carries a `Source:` line: the stub for the session record;
+- **retrieval serves it, and says what it is**: a practice rule drawn from observation, not a fact
+  anything checked (§10). It is not refused and not caveat-first: nothing about it is in dispute;
+- **currency does not apply to it.** It is not unstamped, not stale, and not a sourced section in
+  assertion coverage, and it is left out of the `verified:` floor (§7). `kb-audit` does not queue it
+  as unstamped. `kb-due` and `kb-report` count such sections on their own, so they stay visible
+  without being asked about;
+- **`check-kb` rejects the marker on a section that carries a `Verified:` stamp or a `Recheck:`**,
+  from contract 2.8: a stamp or a command says the claim was, or can be, checked, which is what the
+  marker denies. A claim a command can decide is not a practice rule; give it its own section and
+  its own stamp. Below 2.8, `check-kb` warns that the marker belongs to a newer contract;
+- **it is not `UNCORROBORATED`, and not a hedge.** `UNCORROBORATED` is a claim a source states, where
+  the weakness is the source's authority, and it keeps its currency. A hedge is a claim the file
+  infers or has not tested (§10). A practice rule is advice about how to work, and the observation is
+  all the evidence it will ever have.
 
 **Blocking vs. informational.** A contradiction on a fact actively needed is *blocking* and names who
 resolves it and via what artifact. A blocking contradiction **must be cleared before its domain is
@@ -672,6 +719,9 @@ Every retrieval agent's body states, and every agent is held to:
   cites, because the dispute itself is what the reader must be able to check.
 - **On `UNCORROBORATED`:** serve it, caveat first (§8). The answer begins *"uncorroborated — single
   source:"*, gives the value and names the source.
+- **On `PRACTICE`:** serve it, and say what it is (§8). The answer's first line names it a practice
+  rule drawn from observation, with its `since:` date, before the rule. It is not "unstamped": no
+  stamp could apply.
 - **Surface the `verified:` date** on freshness-sensitive facts.
 
 **The golden set** lives at the library root, `<domain>-golden.md`, and travels with the domain it
@@ -796,7 +846,7 @@ keywords: [<retrieval terms an agent might grep for>]
 ---
 ```
 
-Section-level `status: CONFLICTED` and `status: UNCORROBORATED` (§8), and `provenance: BROKEN` (§6, written by a person after
+Section-level `status: CONFLICTED`, `status: UNCORROBORATED` and `status: PRACTICE` (§8), and `provenance: BROKEN` (§6, written by a person after
 triaging a dead source) are written **inline at the section**, not in frontmatter — they describe a claim, not a document.
 
 `tags`/`keywords` exist so retrieval can route by grepping frontmatter — keep them from a shared
@@ -944,3 +994,19 @@ stamp stays fresh, a tenth of the horizon by default, and shorter than the horiz
 
 Migrating from 2.6: rename `agent_ttl:` to `unasserted_ttl:` in the root `INDEX.md`, keeping its value,
 and declare `kb_contract: "2.7"`. A library that declares no `agent_ttl:` changes only the declaration.
+
+### 2.8
+
+A section may be marked `status: PRACTICE · since: YYYY-MM-DD` for a rule drawn from observed work, to
+which no check and no stamp applies (§8). It is served as any section is, left out of the unstamped and
+stale counts, of assertion coverage and of the `verified:` floor, and counted on its own by `kb-due` and
+`kb-report`. `check-kb` fails the marker on a section that also carries a `Verified:` stamp or a
+`Recheck:`, from this version, and warns about the marker below it.
+
+Migrating from 2.7: nothing is required. To adopt it, mark each rule no check can decide with the
+marker and declare `kb_contract: "2.8"`. A library with no such rule changes only the declaration.
+
+Two things that shipped with 2.8 apply at every version and need no declaration, because neither can
+newly fail a library. A local-only library may be listed under `links_to:` as `~/...` (§5). And a
+`Recheck:` under a `CONFLICTED` or `UNCORROBORATED` section is a tripwire, which `kb-verify` runs on every
+pass and which counts toward no coverage (§7).

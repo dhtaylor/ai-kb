@@ -78,8 +78,11 @@ def library_home(engine: pathlib.Path) -> pathlib.Path:
 
 def origin_key(url: str) -> tuple:
     """(host, path) an origin names, so that its forms compare equal (ADR-0020): scheme, user, port,
-    the host's case, a trailing .git and trailing slashes don't matter. A local path is ("", path)."""
+    the host's case, a trailing .git and trailing slashes don't matter. A local path is ("", path), and a
+    leading `~` or `~/` is the home directory, so a local-only library may be listed as `~/...` (§5, #271)."""
     u = url.strip()
+    if u == "~" or u.startswith("~/"):
+        u = os.path.expanduser(u)
     m = re.match(r"^[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/:]*)(?::\d+)?/(.*)$", u, re.I) \
         or re.match(r"^(?:[^@/:]+@)?([^/:]{2,}):(?!//)(.*)$", u)
     host, path = (m.group(1).lower(), m.group(2)) if m else ("", u)

@@ -13,6 +13,38 @@ engine release it was last verified against in its own release notes.
   two-field `rev-list --objects` lines, so a secret in `my notes.txt` was missed while the same
   one in `plain.txt` was caught. The path is now everything after the first space, shared with
   `--range`. Output for a path without a space is unchanged.
+- Contract 2.8: `status: PRACTICE · since: YYYY-MM-DD` marks a rule drawn from observed work (#273,
+  CONVENTIONS §8, ADR-0005 and ADR-0022 amended). Such a rule has no live system to query and no document
+  to re-read, so §7 forbids dating it, and it stood in every unstamped count for good. A `PRACTICE` section is
+  served as any is, and is left out of the unstamped and stale counts, of assertion coverage (it is not a
+  sourced section) and of the `verified:` floor. `kb-due` (plain, on each tree's line) and `kb-report` (beside
+  assertion coverage) count them on their own; the session-start nudge does not name them, or it would nag
+  about what cannot be settled. `check-kb` fails the marker on a section that also carries a `Verified:` stamp
+  or a `Recheck:`, from 2.8, and warns about the marker below it. `kb-retrieve` now says a `PRACTICE` section is
+  a practice rule drawn from observation, with its `since:` date, and flags it before the answer; it is not
+  "unstamped". Plugin content loads once per session, so restart a session to see it. `kb-audit` no longer
+  queues one as an unstamped fact. No golden case is required for the marker, as one is for `UNCORROBORATED`:
+  a practice rule is served as an ordinary fact, so there is no refusal or lead phrase to prove. To adopt it,
+  mark the rules no check can decide and declare 2.8 (CONVENTIONS §14); `kb-init` now writes 2.8. This engine
+  serves libraries that declare `kb_contract` 2.0 to 2.8 (ADR-0016).
+- A `Recheck:` under a `CONFLICTED` or `UNCORROBORATED` section is a tripwire (#276, CONVENTIONS §7, ADR-0022
+  amended). It asserts that the dispute, or the single-source state, still stands, and its failure means a
+  person should decide whether that has resolved, not that a fact went stale. `kb-verify` queues it as
+  `resolution-recheck`, not `stale-recheck`, and runs every tripwire on every pass, so the weekly
+  `kb-verify --yes --unattended` runs it whatever its stamp's age: before, a tripwire with a Recheck came due
+  about twice a year. Tripwires run ahead of the stamps due by age, within `verifier_budget`; a library with
+  as many disputes as budget leaves the due stamps for another pass, and `kb-verify` says how many it left.
+  A tripwire is never an asserted stamp, so it counts toward no assertion coverage (an `UNCORROBORATED` section
+  stays among the sourced sections, unasserted; a `CONFLICTED` one was never in them), and a `CONFLICTED`
+  tripwire is never due by age. `--apply` now skips an `UNCORROBORATED` section as it skips a `CONFLICTED`
+  one, since its Recheck does not test the claim. This applies at every contract version, with no declaration.
+  `kbengine.lease`'s `Stamp` gains `tripwire` and `uncorroborated`, and `Leases` gains `tripwires`.
+- `links_to:` may list a local-only library as `~/...` (#271, CONVENTIONS §3, §5). An absolute path under home
+  carries the user name, which `check-secrets` blocks as `PII?`, so a library linking to a local-only one could
+  satisfy the contract or the commit hook, not both. The origin comparison in `kb-libraries`, used by
+  `check-xlinks` and `kb-library`, now expands a leading `~` or `~/` before it compares, so `~/x` and the absolute path name one
+  folder, and a `~/` path to somewhere else is still a dependency mismatch. `~user` and a `~` inside a path
+  are left as written. `check-kb` never rejected the form, so it applies at every version, with no declaration.
 - `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
   under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
   `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read

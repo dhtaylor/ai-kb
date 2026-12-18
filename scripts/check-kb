@@ -14,6 +14,10 @@ Covers, within a single root:
                         fails from contract 2.5, warns below
   * Source: placement — a Source: line under the # title or before any heading is warned about: the
                         section is not counted as sourced (§6, #272)
+  * status: PRACTICE  — a rule drawn from observation, to which currency does not apply (§8, contract
+                        2.8): fails from 2.8 on a section that also carries a Verified: stamp or a
+                        Recheck:, and is warned about below 2.8, where the marker is not yet part of
+                        the contract
   * links_to          — every library a [[library:slug]] link names is listed, with its origin,
                         under links_to: in the root INDEX.md (§3, ADR-0020); fails from 2.6
   * unasserted_ttl    — if the root INDEX.md declares the short lease, it is <N>d and shorter than
@@ -62,13 +66,13 @@ REQUIRED = ("name", "description", "domain", "scope")
 
 def derived_floor(body: str) -> str:
     """The frontmatter verified: floor a file's body supports (§7): the oldest stamp among its
-    sections that are not CONFLICTED, or 'unknown' when one of those sections cites a Source:
-    that carries no stamp of its own, or when nothing is stamped. Absent is not fresh. kb-verify imports
+    sections that are not CONFLICTED and not PRACTICE (§8), or 'unknown' when one of those sections
+    cites a Source: that carries no stamp of its own, or when nothing is stamped. Absent is not fresh. kb-verify imports
     this to move the floor when it restamps, so there is one derivation, not two."""
     secs = factfiles.sections(body)
     if factfiles.unstamped_keys(secs):
         return "unknown"
-    return min((st.date for s in secs if s.served for st in s.stamps), default="unknown")
+    return min((st.date for s in secs if s.served and not s.practice for st in s.stamps), default="unknown")
 
 
 ENGINE = pathlib.Path(__file__).resolve().parent.parent
@@ -246,6 +250,20 @@ def main(root: pathlib.Path) -> int:
                     warnings.append(f"{f}:{sec.sources[0].line}: Source: line {where} is not counted toward "
                                     f"assertion coverage or the unstamped count, nor are its stamp and Recheck "
                                     f"— put it under a ## heading (§6)")
+            # status: PRACTICE (§8, contract 2.8): currency does not apply to a rule drawn from observation,
+            # so a stamp or a command on one contradicts the marker. Below 2.8 the marker is not yet
+            # in the contract, and says so.
+            for sec in factfiles.sections(text):
+                if not sec.practice:
+                    continue
+                if rules < (2, 8):
+                    warnings.append(f"{f}:{sec.line}: status: PRACTICE is a contract 2.8 marker; this library "
+                                    f"declares {contract.fmt(version)} — declare kb_contract \"2.8\" to use it (§8, §14)")
+                if sec.stamps or sec.orphan_rechecks:
+                    what = "Verified: stamp" if sec.stamps else "Recheck:"
+                    rule((2, 8), f"{f}:{sec.line}: section '{sec.title}' is marked status: PRACTICE and carries "
+                                 f"a {what} — currency does not apply to a practice rule, and a stamp or a "
+                                 f"command says it was or can be checked; remove one or the other (§8)")
             for heading in factfiles.unsourced(factfiles.sections(block[2])):
                 rule((2, 5), f"{f}: section '{heading}' has no Source: line — cite where it came "
                              f"from, or move it out of the fact file (§6)")

@@ -21,7 +21,9 @@ listing per library only what a person has to decide:
 
 The report opens with assertion coverage per library (#239, ADR-0022): the asserted sections over the
 sourced ones, "0 of N" when none is asserted. It is a measure, not a decision, so it is listed for
-every library, those with nothing to decide too, and never counts toward the decisions waiting.
+every library, those with nothing to decide too, and never counts toward the decisions waiting. A
+library's `status: PRACTICE` sections (§8, contract 2.8), which no check applies to and which coverage
+leaves out, are counted on the same line, so they stay visible.
 
 A library declaring `archived:` that is not registered is left out, as `kb-due` leaves it out (#141).
 A library with nothing to decide gets no section. When no library has anything, the report says so
@@ -86,7 +88,10 @@ def coverage_for(att) -> str:
     cov = next(i for i in att.items if i.kind == "coverage")
     if cov.failed:
         return f"{attention.label(att.tree)}: assertion coverage could not be worked out ({cov.detail.reason})."
-    return f"{attention.label(att.tree)}: {attention.describe_coverage(cov.detail)}"
+    line = f"{attention.label(att.tree)}: {attention.describe_coverage(cov.detail)}"
+    n = att.practice   # not in the coverage above, and not a decision: counted so it stays visible (§8)
+    return line + (f"; {n} practice rule{'' if n == 1 else 's'} (no check applies)"
+                   if not isinstance(n, attention.Failed) and n else "")
 
 
 # What each kind of item is called when it could not be worked out (#204): a failure in one library is an

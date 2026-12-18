@@ -295,6 +295,36 @@ class Unsourced(Fixture):
         self.assertEqual(self.att().unsourced, 0)
 
 
+class Practice(Fixture):
+    """§8, contract 2.8: a practice rule is served and counted on its own, and is no unstamped, stale,
+    due or unasserted debt."""
+    RULE = ("\n## Rule\n\nstatus: PRACTICE · since: 2026-12-01\n\nAlways report the denominator.\n\n"
+            "Source: manual\n")
+
+    def test_practice_sections_are_counted_apart_from_every_other_count(self):
+        self.make(self.RULE + self.RULE.replace("Rule", "Another") + section("Plain", 1, recheck="true")
+                  + section("Unstamped"))
+        a = self.att()
+        self.assertEqual(a.practice, 2)
+        self.assertEqual((a.unstamped_total, a.unsourced, tuple(a.coverage)), (1, 0, (1, 2)))
+        self.assertEqual((a.stale, a.rechecks.due), ([], []))
+
+    def test_a_library_with_no_practice_rule_counts_none(self):
+        self.make(section("Plain", 1))
+        self.assertEqual(self.att().practice, 0)
+
+    def test_a_practice_rule_makes_no_item_and_no_line_of_the_nudge(self):
+        self.make(self.RULE, swept=ago(1))
+        a = self.att()
+        self.assertEqual([i.kind for i in a.items], ["coverage"])
+        self.assertEqual(attention.nudgeable(a.items), [])
+        self.assertFalse(attention.worth_a_line(a.items))
+
+    def test_a_practice_section_still_needs_a_source(self):
+        self.make("\n## Rule\n\nstatus: PRACTICE · since: 2026-12-01\n\nAlways report it.\n")
+        self.assertEqual(self.att().unsourced, 1)
+
+
 class ContractField(Fixture):
     def test_current_behind_ahead_unsupported_and_malformed(self):
         for declared, state in ((NEWEST, "current"), ("2.1", "behind"), ("2.99", "ahead"), ("7.0", "unsupported"),

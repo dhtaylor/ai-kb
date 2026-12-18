@@ -24,6 +24,14 @@ _Avoid_: cited section, sourced fact
 The share of a library's sourced sections that carry asserted stamps; the measure of how far that library can be trusted by a stranger.
 _Avoid_: freshness, verification rate
 
+**Practice rule**:
+A rule drawn from observed work, marked `status: PRACTICE`, to which currency does not apply: no check can decide it and no stamp can honestly date it. It is served, counted on its own, and left out of the unstamped and stale counts and of assertion coverage.
+_Avoid_: unstamped fact, unverified rule
+
+**Tripwire**:
+A `Recheck:` under a `CONFLICTED` or `UNCORROBORATED` section, which asserts that the dispute or the single-source state still stands. Its failure asks a person to decide whether it is resolved, and it is never an asserted stamp.
+_Avoid_: freshness check, recheck (when the claim itself is checked)
+
 **Horizon**:
 How long a domain's facts can be expected to stay true, set by how fast that domain's world changes. A property of the domain, not of any stamp.
 _Avoid_: TTL (when the domain's rate of change is meant)

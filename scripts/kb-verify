@@ -52,6 +52,14 @@ whether or not they are due: a page grepped for a few words (its title or subjec
 (url, fragment) pair backing more than two sections or sections in several files. Each passes
 while the page exists and tests nothing about its own claim. A warning, not a failure.
 
+A TRIPWIRE (#276, §7, §8) is a Recheck under a CONFLICTED or UNCORROBORATED section. It asserts
+that the dispute, or the single-source state, still stands, so a failure means a person should decide
+whether it is resolved, not that a fact has gone stale. It is not due by age: every pass runs it,
+ahead of the stamps that are due, within the budget (a library with as many disputes as budget
+leaves the stamps due by age for another pass, and says how many it left). A failure is queued as
+`resolution-recheck`, not `stale-recheck`, and a pass is never restamped: for a CONFLICTED section the
+stamp certifies nothing (§7), and for an UNCORROBORATED one the Recheck does not check the claim.
+
 Selection is by staleness, per §7 and ADR-0022: the evidence sets the lease, not by:. An
 asserted stamp (its Recheck is one the lint above does not flag) is due once older than the
 domain's freshness_horizon; any other is due once older than the short lease (unasserted_ttl)
@@ -90,8 +98,9 @@ Usage: kb-verify <library-or-tree> [--yes] [--apply] [--all] [--budget N] [--una
              with an empty HOME and only the caller's PATH, KB_ENGINE_ROOT and proxy settings, so no cached
              login or exported credential is reachable (CONVENTIONS §7). Refuses --apply.
   --apply    restamp sections whose assertion passed (today, by: agent, method: query), except a
-             CONFLICTED section, which is listed as skipped: its stamp certifies nothing (§7)
-  --all      every section with an assertion, not only the stale ones
+             CONFLICTED or UNCORROBORATED section, which is listed as skipped: a tripwire does not
+             check the claim (above)
+  --all      every section with an assertion, not only the stale ones; the tripwires run either way
   --budget N override the domain's verifier_budget
 A FAILED assertion (only ever reachable with --yes) is queued to the owning library's
 needs-attention.md — see THE QUEUE above. No separate flag gates this: it is detection
@@ -131,16 +140,18 @@ def move_floor(path: pathlib.Path):
     path.write_text("---\n" + fm + "---\n" + parts[2])
 
 
-def failure_detail(result):
+def failure_detail(result, tripwire=False):
     """(category, exit-detail) for one failed assertion. 126/127 are the shell's own
     signal that the command itself could not be run (not executable / not found) —
     distinct from a command that ran and evaluated false. `result` is None on a timeout,
-    which is the same kind of finding: the assertion was never actually evaluated."""
+    which is the same kind of finding: the assertion was never actually evaluated. A tripwire
+    that ran and evaluated false is a resolution-recheck: not a stale fact, but a dispute or a
+    single-source state a person should decide is resolved (#276)."""
     if result is None:
         return "stale-recheck-error", "timed out after 120s"
     if result.returncode in (126, 127):
         return "stale-recheck-error", f"exit {result.returncode} (command not found or not executable)"
-    return "stale-recheck", f"exit {result.returncode}"
+    return ("resolution-recheck" if tripwire else "stale-recheck"), f"exit {result.returncode}"
 
 
 PROXY_VARS = ("http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
@@ -198,7 +209,10 @@ def main(argv) -> int:
 
     got = lease.sweep(factfiles.tree(root), horizon=horizon, unasserted_ttl=ttl)
     with_cmd = got.rechecks
-    due = list(with_cmd if "--all" in flags else got.due)
+    # Tripwires first (#276): they are few, and a dispute's resolution is no freshness question. A
+    # scheduled pass never restamps, so the stamps due by age are the same ones every week: behind
+    # them a tripwire would starve.
+    due = list(got.tripwires) + [s for s in (with_cmd if "--all" in flags else got.due) if not s.tripwire]
     skipped_attended = [s for s in due if s.attended] if unattended else []
     due = [s for s in due if not (unattended and s.attended)]
     stamped = len(got.stamps)
@@ -208,6 +222,7 @@ def main(argv) -> int:
     print(f"kb-verify: {root}  (horizon {horizon}d, short lease {ttl}d, budget {budget})")
     print(f"  {stamped} stamped section(s), {len(with_cmd)} with a Recheck assertion, "
           f"{len(selected)} due to run"
+          + (f" ({sum(s.tripwire for s in selected)} tripwire(s))" if any(s.tripwire for s in selected) else "")
           + (f", {over_budget} more past the budget" if over_budget else ""))
     if skipped_attended:
         print(f"  {len(skipped_attended)} attended assertion(s) skipped — they need a person; run "
@@ -261,10 +276,12 @@ def main(argv) -> int:
     for s, r in results:
         where = f"{s.file.relative_to(root)} § {s.heading}"
         if r is not None and r.returncode == 0:
-            passed.append(s); print(f"  PASS {where}")
+            passed.append(s); print(f"  PASS {where}" + ("  (the dispute or single-source state still stands)" if s.tripwire else ""))
         else:
             failed.append((s, r))
             print(f"  FAIL {where}  (exit {'timeout' if r is None else r.returncode})")
+            if s.tripwire and r is not None and r.returncode not in (126, 127):
+                print("         a tripwire: a person decides whether the dispute is resolved, or the single source confirmed")
             # What the assertion printed can be the source's own text. It goes to a person at a
             # terminal, never into the log of an unattended run (#95).
             if r is not None and sys.stdout.isatty():
@@ -273,13 +290,16 @@ def main(argv) -> int:
                         if line:
                             print(f"         {line}")
 
-    held = [s for s in passed if s.conflicted] if "--apply" in flags else []
+    held = [s for s in passed if s.tripwire] if "--apply" in flags else []
     passed_ok = [s for s in passed if s not in held]
-    if held:
-        print(f"\n  skipped {len(held)} CONFLICTED section(s): a stamp on a disputed section certifies "
-              f"nothing (§7), so a passing Recheck there is never restamped:")
-        for s in held:
-            print(f"    {s.file.relative_to(root)} § {s.heading}")
+    for why, mine in (("CONFLICTED section(s): a stamp on a disputed section certifies "
+                       "nothing (§7), so a passing Recheck there is never restamped", [s for s in held if s.conflicted]),
+                      ("UNCORROBORATED section(s): its Recheck asserts only that the single-source state "
+                       "stands, not the claim, so a passing one is never restamped", [s for s in held if not s.conflicted])):
+        if mine:
+            print(f"\n  skipped {len(mine)} {why}:")
+            for s in mine:
+                print(f"    {s.file.relative_to(root)} § {s.heading}")
     if passed_ok and "--apply" in flags:
         for s in passed_ok:
             lines = s.file.read_text().split("\n")
@@ -300,7 +320,7 @@ def main(argv) -> int:
         queue_path = root / "needs-attention.md"
         findings = []
         for s, r in failed:
-            category, detail = failure_detail(r)
+            category, detail = failure_detail(r, s.tripwire)
             file_rel = lease.record_file(root, s.file)
             section = s.heading
             assertion = s.cmd

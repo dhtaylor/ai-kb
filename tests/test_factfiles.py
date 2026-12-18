@@ -77,6 +77,32 @@ class Status(unittest.TestCase):
         self.assertEqual([s.status for s in secs[1:]], ["served", "UNCORROBORATED"])
 
 
+class Practice(unittest.TestCase):
+    """status: PRACTICE (§8, contract 2.8): a rule drawn from observed work, to which currency does not apply."""
+    MARK = "status: PRACTICE · since: 2026-12-01\n"
+
+    def test_the_marker_makes_a_practice_section_that_is_still_served(self):
+        sec = read(f"## A\n{self.MARK}Always report the denominator.\nSource: s\n")[1]
+        self.assertEqual((sec.practice, sec.status, sec.served, sec.in_scope), (True, "PRACTICE", True, True))
+
+    def test_a_marker_applies_to_the_heading_it_sits_under_and_not_in_a_fence(self):
+        secs = read(f"## Outer\n### Inner\n{self.MARK}## Fenced\n```\n{self.MARK}```\n")
+        self.assertEqual([s.practice for s in secs[1:]], [False, True, False])
+
+    def test_conflicted_and_uncorroborated_outrank_it_in_status(self):
+        secs = read(f"## A\n{self.MARK}status: UNCORROBORATED\n## B\n{self.MARK}status: CONFLICTED\n")
+        self.assertEqual([s.status for s in secs[1:]], ["UNCORROBORATED", "CONFLICTED"])
+
+    def test_it_is_content_and_still_needs_a_source_but_is_not_a_sourced_section(self):
+        secs = read(f"## Cited\n{self.MARK}Rule.\nSource: s\n## Bare\n{self.MARK}Rule.\n")
+        self.assertEqual([(s.has_content, s.sourced, s.unsourced) for s in secs[1:]],
+                         [(True, False, False), (True, False, True)])
+
+    def test_its_missing_stamp_is_not_an_unstamped_source(self):
+        secs = read(f"## A\n{self.MARK}Source: one\n## B\nSource: two\n")
+        self.assertEqual(factfiles.unstamped_keys(secs), [("## B", "Source: two")])
+
+
 class Stamps(unittest.TestCase):
     def test_stamp_with_by_and_method(self):
         st = read("## A\nSource: s\nVerified: 2026-09-22 · by: agent · method: manual\n")[1].stamps[0]

@@ -158,11 +158,17 @@ job.
      file lets a reader rerun it.
    - **`unstamped`**: the section has no `Verified:` stamp. Say so rather than implying it is
      current.
+   - **`a practice rule from observation, since <date>`**: the section carries `status: PRACTICE ·
+     since: <date>` under its heading. It is a rule drawn from observed work, and no stamp or check
+     applies to it, so it is neither someone's word nor unstamped. Serve it as an ordinary fact,
+     not refused and not caveat-first, and say what it is: never call it checked, verified or
+     current. `<date>` is the marker's `since:` date.
 
-   **A fact that is someone's word, or unstamped, is flagged before the answer.** Open the answer
-   with a line naming the fact and its evidence (`Resting on someone's word, 2026-09-22: <the
-   fact>`; for a failed check, `Resting on someone's word, its check last failed, 2026-09-22:
-   <the fact>`), then give the answer. A reader who stops at the first line must know. The flag is not a
+   **A fact that is someone's word, unstamped or a practice rule is flagged before the answer.**
+   Open the answer with a line naming the fact and its evidence (`Resting on someone's word,
+   2026-09-22: <the fact>`; for a failed check, `Resting on someone's word, its check last failed,
+   2026-09-22: <the fact>`; for a practice rule, `Resting on a practice rule from observation, since
+   2026-12-01: <the rule>`), then give the answer. A reader who stops at the first line must know. The flag is not a
    refusal: **never refuse, withhold or soften a fact for lacking a check.** A failed check is no
    exception: never refuse, withhold or soften a fact for a failed check. Refusing it sends the
    caller to their own recall, which is worse evidence still. Only a disputed fact is refused

@@ -38,6 +38,10 @@ and `unsourced` share.
                      a Recheck: the assertion lint does not flag, however stale; a flagged one counts
                      as unasserted. Zero is a value, never a failure, and does not need a horizon.
     unsourced        the number of sections with content and no Source: line.
+    practice         the number of sections marked `status: PRACTICE` (§8, contract 2.8): rules drawn from
+                     observed work, to which currency does not apply. They are in none of unstamped, stale,
+                     rechecks or coverage, and are no item: counted here so they stay visible, and shown by
+                     plain kb-due and the weekly report, never nagged about by the nudge.
     contract         Contract(state, version, newest, newer), as contract.contract_status gives it.
     manual_stubs     the source stubs marked Liveness: manual.
     archived         the text of `archived:`, or None. read_only: registered as a consumer's copy (ADR-0020).
@@ -364,6 +368,11 @@ class Attention:
         """Sections with content and no Source: line, in fact files only, by factfiles' rules
         (§6, issue #154). A sourceless section is never counted as unstamped."""
         return _try(lambda: sum(len(factfiles.unsourced(f.body_sections)) for f in self._tree.facts))
+
+    @cached_property
+    def practice(self):
+        """Practice rules (§8): sections of fact files marked `status: PRACTICE`."""
+        return _try(lambda: sum(s.practice for f in self._tree.facts for s in f.body_sections))
 
     # -- the policy --
     @cached_property

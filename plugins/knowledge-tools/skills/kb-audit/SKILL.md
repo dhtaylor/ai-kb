@@ -60,6 +60,13 @@ the retrieval agent its answer key. Report both.
 and per the contract §7 it surfaces **first** — a sweep cannot flag what was never written, so the
 absence is the finding.
 
+**Practice rules are not missing currency.** A section marked `status: PRACTICE` (§8, contract 2.8)
+is a rule drawn from observed work, and no stamp or check applies to it: do not queue it as an
+unstamped fact, and do not count it among the stale or the unasserted. Queue one only for a defect
+the marker itself makes: a `Verified:` stamp or `Recheck:` on it (`check-kb` fails it from 2.8), a
+missing `Source:` line, or a claim a command could decide, which belongs in its own stamped section.
+`kb-due` and `kb-report` count these rules on their own; report their number, not each one.
+
 **Unsourced sections.** A section with content and no `Source:` line at all has nothing to stamp,
 so it never shows as missing currency, and the file's `verified:` floor ignores it: one stamped
 section can date a file whose other sections nobody sourced. `check-kb` names each one: it fails
