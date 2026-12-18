@@ -6,6 +6,15 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- The assertion lint no longer reads a Recheck as fetching when every URL in it is a reserved name (#288).
+  A Recheck that replaces `urlopen` with a stub to test an engine script offline, pointed at
+  `http://example.invalid/`, matched the fetch pattern and was reported `UNJUDGED` (and would have been judged `WEAK`
+  had it ended in a grep). Now a command whose URLs are all under `.invalid`, `.test`, `.example`, `.localhost` or
+  `localhost`, or under `example.com`, `example.net` or `example.org` (RFC 2606 and 6761), subdomains included, is
+  skipped like a command with no fetch, for WEAK, reused-fragment and UNJUDGED alike. The host is matched
+  case-insensitively with userinfo and port removed, so `notexample.com` and `example.com.evil.net` are not reserved.
+  A command with any real URL is judged as before. Over the nine registered libraries the only line that goes is
+  knowledge-architecture's `UNJUDGED` for `agent-lifecycle-roles.md § The request timeout`.
 - `check-secrets --all` and `--range` read history through two long-lived git processes, not two per
   object (#287). `queue_blobs` forked `git cat-file -t` and `git cat-file -p` for every object
   `rev-list --objects` printed, which was most of a history scan once #278 had batched the passes. It now runs

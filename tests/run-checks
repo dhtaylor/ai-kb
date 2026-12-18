@@ -952,7 +952,7 @@ case_run "a stamp with no by: or method: is seen, and judged by its evidence (#2
 # ADR-0022 (#238): the lease follows the evidence. A lint-flagged assertion is on the short lease (9d of
 # 90d), and the report says so and why; a sound one is on the full horizon.
 build_clean "$TMP/vlease" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
-printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Widgets'\n" >> "$TMP/vlease/widgets.md"
+printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'\n" >> "$TMP/vlease/widgets.md"
 printf '\n## Old\n\nA widget weighs 2 kg.\n\nSource: manual\nVerified: %s · by: human · method: manual\nRecheck: true\n' \
   "$(date -d "$KB_TODAY -100 days" +%F)" >> "$TMP/vlease/widgets.md"
 case_run "lease: a lint-flagged assertion is due on the short lease, and the report names the finding" 0 \
@@ -1238,7 +1238,7 @@ case_run "a Source: line under an H2 draws no such warning (#272)" 0 "" -- \
 # statically, on every run, with nothing fetched or executed; reported, never a failure.
 build_clean "$TMP/vweak"
 S='Verified: 2026-09-22 · by: agent · method: doc-review'
-U='https://docs.example.test/widgets'
+U='https://docs.widgets.dev/widgets'
 LONG='A widget holds up to twelve things at once'
 {
   printf '\n## Title grep\n\nSource: manual\n%s\n' "$S"
@@ -1275,7 +1275,7 @@ printf -- '- [gadgets](gadgets.md) — gadgets\n' >> "$TMP/vweak/INDEX.md"
 } >> "$TMP/vweak/widgets.md"
 # Issue #185: only an assertion that FETCHES a URL is judged. A URL that is just text in the
 # command (a fixture origin written to a temp library, greped from a local script's output) is not.
-U2='https://docs.example.test/gizmos'
+U2='https://docs.gizmos.dev/gizmos'
 {
   printf '\n## Fixture origin\n\nSource: manual\n%s\n' "$S"
   printf 'Recheck: o=https://example.com/x.git; echo "origin $o not listed" | grep -qF '"'not listed'"'\n'
@@ -1321,8 +1321,8 @@ case_run "weak recheck: the fixture library is otherwise clean" 0 "clean" -- "$E
 # pass silently, which read as a clean assertion. It is now reported as UNJUDGED, a warning of its own that
 # demotes nothing: the stamp stays asserted, on the full horizon, and in assertion coverage.
 build_clean "$TMP/vunj" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
-printf "Recheck: curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
-case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://example.com/a" -- \
+printf "Recheck: curl -fsSL https://docs.widgets.dev/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
+case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://docs.widgets.dev/a" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vunj"
 case_run "unjudged: ...under its own heading, apart from the weak ones" 0 "Assertions no heuristic looked at" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vunj"
@@ -1337,9 +1337,37 @@ printf "Recheck: python3 -c 'import sys; sys.exit(0)'\n" >> "$TMP/vnotunj/widget
 case_run "unjudged: control: a local assertion that fetches nothing is not reported" 1 "" -- \
   bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vnotunj"
 build_clean "$TMP/vjudged"
-printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
+printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
 case_run "unjudged: control: a fetch with a grep fragment is judged, not reported" 1 "" -- \
   bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vjudged"
+
+# #288: a Recheck whose URLs are all under reserved, non-resolvable names (RFC 2606 / 6761) contacts nothing, so it
+# is not a fetching assertion: not WEAK, not reused, not UNJUDGED. One real URL among them and it is judged as before.
+build_clean "$TMP/vresv"
+{
+  printf '\n## Stub\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: python3 -I -B -c 'import urllib.request as R, sys; seen = []; R.urlopen = lambda req, timeout=None: seen.append(timeout); sys.exit(0 if seen is not None else 1)' http://example.invalid/\n"
+  printf '\n## Reserved grep\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://example.invalid/ | grep -q x\n"
+  printf '\n## Reserved other\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://sub.example.com/a | python3 -c 'import sys'\n"
+  printf '\n## Real grep\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Title'\n"
+  printf '\n## Real python\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/b | python3 -c 'import sys'\n"
+  printf '\n## Mixed\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://example.invalid/ https://docs.widgets.dev/c | grep -qF 'Mixed'\n"
+} >> "$TMP/vresv/widgets.md"
+for sec in "Stub" "Reserved grep" "Reserved other"; do
+  case_run "reserved hosts: $sec is neither WEAK nor UNJUDGED (#288)" 1 "" -- \
+    bash -c '"$1" "$2" | grep -qE "(WEAK|UNJUDGED) widgets.md § $3:"' _ "$ENGINE/scripts/kb-verify" "$TMP/vresv" "$sec"
+done
+case_run "reserved hosts: a real host grepped for one word is still WEAK" 0 "WEAK widgets.md § Real grep: greps 1 word" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vresv"
+case_run "reserved hosts: a real host asserted by python is still UNJUDGED" 0 "UNJUDGED widgets.md § Real python: fetches https://docs.widgets.dev/b" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vresv"
+case_run "reserved hosts: a command mixing a reserved and a real URL is judged as before" 0 "WEAK widgets.md § Mixed: greps 1 word" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vresv"
 
 # Issue #60: an assertion runs from its fact file's directory, and a library may be registered
 # anywhere (ADR-0014), so `../../scripts` reaches the engine only in the default layout. kb-verify
@@ -2260,7 +2288,7 @@ case_run "nudge: a stale fact WITH a Recheck is not also counted as having none"
 # line, before whatever is due. A lint-flagged assertion is unasserted. Zero is stated, not failed.
 build_clean "$NFX/kb/cov-fx" --stamp "$KB_TODAY"
 printf '\n## Port\n\nA port.\n\nSource: manual\nVerified: %s · by: agent · method: manual\nRecheck: true\n' "$KB_TODAY" >> "$NFX/kb/cov-fx/widgets.md"
-printf '\n## Weak\n\nA page.\n\nSource: manual\nVerified: %s · by: agent · method: manual\nRecheck: curl -fsSL https://example.com/a | grep -qF "Widgets"\n' "$KB_TODAY" >> "$NFX/kb/cov-fx/widgets.md"
+printf '\n## Weak\n\nA page.\n\nSource: manual\nVerified: %s · by: agent · method: manual\nRecheck: curl -fsSL https://docs.widgets.dev/a | grep -qF "Widgets"\n' "$KB_TODAY" >> "$NFX/kb/cov-fx/widgets.md"
 case_run "nudge: the library's line leads with coverage, a lint-flagged assertion not counted (#239)" 0 \
   "cov-fx: assertion coverage 1 of 3 sourced sections; sweep due" -- \
   "$ENGINE/scripts/kb-due" "$NFX/kb/cov-fx" --nudge

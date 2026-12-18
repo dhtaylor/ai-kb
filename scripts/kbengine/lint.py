@@ -18,9 +18,24 @@ URL =re.compile(r"https?://[^\s'\"|;)<>]+")
 # A command fetches when it runs one of these (issue #185); a URL that is only text in it (a
 # fixture origin, an echoed string) does not make it a fetch.
 FETCHER = re.compile(r"(?<![\w./-])(curl|wget|https?|xh)(?![\w.-]|://)|\b(urlopen|urlretrieve|urllib|requests|httpx|aiohttp)\b")
+# Names that never resolve (RFC 2606, RFC 6761): a command whose every URL is under one contacts nothing,
+# so it is not a fetching assertion (#288). The TLDs, and the second-level example domains, each with
+# its subdomains.
+RESERVED_TLDS = ("invalid", "test", "example", "localhost")
+RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
 SHORT_FRAGMENT = 4      # words; 26 of 31 fragments in the #34 sample were 1-4 words long
 REUSE_LIMIT = 2         # sections one (url, fragment) pair may back, all in one file (#41)
 CLIMB = re.compile(r"(?<![\w.])((?:\.\./)+|(?:\.\./)*\.\.(?![\w./]))")
+
+
+def reserved_url(url: str) -> bool:
+    """True when the URL's host is a reserved, non-resolvable name (#288): host matched case-insensitively,
+    userinfo and port stripped, a trailing dot ignored."""
+    authority = url.split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    hostport = authority.rpartition("@")[2]
+    name = re.sub(r":\d*$", "", hostport).lower().rstrip(".")
+    return (name.rsplit(".", 1)[-1] in RESERVED_TLDS
+            or any(name == d or name.endswith("." + d) for d in RESERVED_DOMAINS))
 
 
 def last_grep(cmd: str):
@@ -136,7 +151,9 @@ def _weak(root: pathlib.Path, sections: list) -> list:
     Only commands that fetch a URL (run curl, wget, http, xh, or a python urllib, requests or
     httpx call) and grep it are judged; one that fetches and asserts some other way is reported
     "unjudged", a warning of its own that demotes nothing (#275). A URL that is only text in the command, such as a fixture
-    origin written to a temp library, is not a fetch, and nor is a local query (issue #185).
+    origin written to a temp library, is not a fetch, and nor is a local query (issue #185), and nor is
+    a command whose every URL is under a reserved name such as .invalid or example.com, which cannot
+    resolve: a stubbed network call in an offline test of a script (#288).
     A short pattern that binds two runs of text — split by markup, or outside -F by regex —
     tests a relation (a field and its value), not a title, and is not flagged; an
     alternation is as weak as its weakest branch (issue #65)."""
@@ -145,6 +162,8 @@ def _weak(root: pathlib.Path, sections: list) -> list:
         cmd = s["cmd"] or ""
         fetch, frag = FETCHER.search(cmd), grep_fragment(cmd)
         url = fetch and (URL.search(cmd, fetch.end()) or URL.search(cmd))
+        if url and all(reserved_url(u) for u in URL.findall(cmd)):
+            continue                # every URL is a reserved name: nothing is contacted, so nothing is judged (#288)
         where = f"{s['file'].relative_to(root)} § {s['heading']}"
         if url and not frag:
             # A fetch whose result is asserted some other way (python3 -c, awk, jq) is not judged by any

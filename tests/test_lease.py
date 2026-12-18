@@ -13,9 +13,9 @@ from kbengine import factfiles, lease, queue
 FM = ("---\nname: {n}\ndescription: x.\nmemory_type: reference\ndomain: fx\nscope: general\n"
       "metadata:\n  type: topic\n  node_type: memory\n  created: 2026-09-22\ntags: [fx]\nkeywords: [fx]\n---\n")
 TODAY = datetime.date(2026, 11, 23)
-WEAK = "curl -fsSL https://example.com/a | grep -qF 'Widgets'"
+WEAK = "curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'"
 LONG = "Widgets ship with exactly four sprockets each"
-REUSED = f"curl -fsSL https://example.com/b | grep -qF '{LONG}'"
+REUSED = f"curl -fsSL https://docs.widgets.dev/b | grep -qF '{LONG}'"
 
 
 def ago(n):
@@ -211,7 +211,7 @@ class Lint(Lib):
 
 class Unjudged(Lib):
     """#275: a fetching assertion no heuristic can read is reported, and demotes nothing."""
-    PY = "curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
+    PY = "curl -fsSL https://docs.widgets.dev/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
 
     def test_it_is_listed_and_the_stamp_stays_asserted_on_the_full_horizon(self):
         self.write("widgets.md", section("Py", 20, recheck=self.PY), section("Plain", 20, recheck="true"))

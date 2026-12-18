@@ -38,11 +38,11 @@ class Findings(unittest.TestCase):
 
     def test_names_each_flagged_section_and_why(self):
         self.write("widgets.md",
-                   section("Title grep", "curl -fsSL https://example.com/a | grep -qF 'Widgets'"),
-                   section("Shared one", f"curl -fsSL https://example.com/b | grep -qF '{LONG}'"),
-                   section("Sound", "curl -fsSL https://example.com/c | grep -qF 'Each gadget weighs two hundred grams'"))
+                   section("Title grep", "curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'"),
+                   section("Shared one", f"curl -fsSL https://docs.widgets.dev/b | grep -qF '{LONG}'"),
+                   section("Sound", "curl -fsSL https://docs.widgets.dev/c | grep -qF 'Each gadget weighs two hundred grams'"))
         self.write("gadgets.md",
-                   section("Shared two", f"curl -fsSL https://example.com/b | grep -qF '{LONG}'"))
+                   section("Shared two", f"curl -fsSL https://docs.widgets.dev/b | grep -qF '{LONG}'"))
         self.write("sub/deep.md",
                    section("Climbs out", "../../../scripts/check-kb ."))
         self.assertEqual(self.findings(), {
@@ -57,7 +57,7 @@ class Findings(unittest.TestCase):
 class Unjudged(Findings):
     """#275: a Recheck that fetches a URL but has no grep fragment the lint can read is reported, not
     passed silently. It is a warning distinct from WEAK and demotes nothing: no finding kind."""
-    PY = "curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
+    PY = "curl -fsSL https://docs.widgets.dev/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
 
     def assess(self, *rechecks):
         self.write("widgets.md", *(section(f"S{i}", r) for i, r in enumerate(rechecks)))
@@ -71,34 +71,90 @@ class Unjudged(Findings):
         self.assertEqual(got.findings, {})
         self.assertEqual(got.weak, ())
         self.assertEqual(len(got.unjudged), 1)
-        self.assertTrue(got.unjudged[0].startswith("UNJUDGED widgets.md § S0: fetches https://example.com/a"))
+        self.assertTrue(got.unjudged[0].startswith("UNJUDGED widgets.md § S0: fetches https://docs.widgets.dev/a"))
         self.assertIn("no grep fragment", got.unjudged[0])
 
     def test_awk_and_jq_are_unjudged_too(self):
-        got = self.assess("curl -fsSL https://example.com/a | awk '/Title/ {f=1} END {exit !f}'",
-                          "curl -fsSL https://example.com/b.json | jq -e '.title == \"Widgets\"'",
-                          "wget -qO- https://example.com/c | python3 check.py")
+        got = self.assess("curl -fsSL https://docs.widgets.dev/a | awk '/Title/ {f=1} END {exit !f}'",
+                          "curl -fsSL https://docs.widgets.dev/b.json | jq -e '.title == \"Widgets\"'",
+                          "wget -qO- https://docs.widgets.dev/c | python3 check.py")
         self.assertEqual([m.split(":")[0] for m in got.unjudged],
                          ["UNJUDGED widgets.md § S0", "UNJUDGED widgets.md § S1", "UNJUDGED widgets.md § S2"])
 
     def test_a_judged_fetch_is_not_unjudged(self):
-        got = self.assess("curl -fsSL https://example.com/a | grep -qF 'Widgets'",
-                          "curl -fsSL https://example.com/b | grep -qF 'Each gadget weighs two hundred grams'")
+        got = self.assess("curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'",
+                          "curl -fsSL https://docs.widgets.dev/b | grep -qF 'Each gadget weighs two hundred grams'")
         self.assertEqual(got.unjudged, ())
         self.assertEqual(len(got.weak), 1)
 
     def test_a_command_that_fetches_nothing_is_not_unjudged(self):
-        got = self.assess("[ -f widgets.md ]", "echo https://example.com/a | python3 -c 'import sys'",
+        got = self.assess("[ -f widgets.md ]", "echo https://docs.widgets.dev/a | python3 -c 'import sys'",
                           "grep -q Widgets widgets.md")
         self.assertEqual(got.unjudged, ())
 
     def test_a_grep_it_cannot_read_leaves_the_fetch_unjudged(self):
-        got = self.assess("curl -fsSL https://example.com/a | grep | python3 -c 'import sys'")
+        got = self.assess("curl -fsSL https://docs.widgets.dev/a | grep | python3 -c 'import sys'")
         self.assertEqual(len(got.unjudged), 1)
 
     def test_findings_stay_the_lints_kinds_so_nothing_is_demoted(self):
-        self.write("widgets.md", section("Py", self.PY), section("Weak", "curl -fsSL https://example.com/a | grep -qF 'Widgets'"))
+        self.write("widgets.md", section("Py", self.PY), section("Weak", "curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'"))
         self.assertEqual(self.findings(), {"Py": [], "Weak": ["short-fragment"]})
+
+
+class Reserved(Findings):
+    """#288: a Recheck whose URLs are all under reserved, non-resolvable names (RFC 2606 / 6761) contacts
+    nothing, so it is not a fetching assertion: no WEAK, no reused-fragment, no UNJUDGED. One real URL
+    among them and it is judged as before."""
+    # modelled on knowledge-architecture, agent-lifecycle-roles.md § The request timeout
+    STUB = ("python3 -I -B -c 'import urllib.request as R, sys; seen = []; "
+            "R.urlopen = lambda req, timeout=None: seen.append(timeout); "
+            "m.fetch(\"http://example.invalid/\"); sys.exit(0 if seen else 1)' \"$KB_ENGINE_ROOT/scripts/kb-sources\"")
+    REAL = "https://docs.widgets.dev/a"
+    assess = Unjudged.assess
+
+    def quiet(self, *rechecks):
+        got = self.assess(*rechecks)
+        self.assertEqual((got.findings, got.weak, got.unjudged), ({}, (), ()), rechecks)
+
+    def test_a_stubbed_network_call_is_not_reported(self):
+        self.quiet(self.STUB)
+
+    def test_a_grep_of_a_reserved_url_is_not_weak(self):
+        self.quiet("curl -fsSL https://example.invalid/ | grep -q x",
+                   "curl -fsSL https://example.invalid/ | grep -qF 'Title'")
+
+    def test_reserved_urls_are_not_a_reused_fragment(self):
+        self.write("widgets.md", *(section(f"S{i}", "curl -fsSL https://example.test/p | grep -qF 'Widgets'") for i in range(4)))
+        self.write("gadgets.md", section("G", "curl -fsSL https://example.test/p | grep -qF 'Widgets'"))
+        self.assertEqual(set(map(tuple, self.findings().values())), {()})
+
+    def test_a_real_host_is_judged_as_before(self):
+        got = self.assess(f"curl -fsSL {self.REAL} | grep -qF 'Title'", f"curl -fsSL {self.REAL} | python3 -c 'import sys'")
+        self.assertEqual(len(got.weak), 1)
+        self.assertIn("WEAK widgets.md § S0: greps 1 word", got.weak[0])
+        self.assertEqual(len(got.unjudged), 1)
+        self.assertIn("S1", got.unjudged[0])
+
+    def test_one_real_url_among_reserved_ones_is_judged_as_today(self):
+        got = self.assess(f"curl -fsSL https://example.invalid/ {self.REAL} | grep -qF 'Title'",
+                          f"curl -fsSL {self.REAL} https://example.invalid/ | grep -qF 'Title'",
+                          f"curl -fsSL https://example.invalid/ {self.REAL} | python3 -c 'import sys'")
+        self.assertEqual(len(got.weak), 2)
+        self.assertEqual(len(got.unjudged), 1)
+
+    def test_host_matching(self):
+        reserved = ["http://example.invalid/", "https://a.b.test/x", "https://x.example/", "http://localhost/",
+                    "http://localhost:8080/p", "http://foo.localhost/", "https://example.com", "https://EXAMPLE.COM/a",
+                    "https://sub.example.com/a", "https://example.net:8443/a", "https://example.org/?q=1",
+                    "https://user:pw@example.org:443/a", "https://u@Sub.Example.Net/a", "http://thing.invalid:80"]
+        real = ["https://notexample.com/a", "https://example.com.evil.net/a", "https://docs.widgets.dev/a",
+                "https://example.com:80@evil.net/a",   # lint-allow: example host in userinfo
+                "https://myexample.org/", "https://invalid.com/", "https://test.org/",
+                "https://localhost.evil.net/", "https://example.co/"]
+        for u in reserved:
+            self.quiet(f"curl -fsSL {u} | python3 -c 'import sys'")
+        for u in real:
+            self.assertEqual(len(self.assess(f"curl -fsSL {u} | python3 -c 'import sys'").unjudged), 1, u)
 
 
 if __name__ == "__main__":
