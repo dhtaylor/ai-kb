@@ -1,6 +1,6 @@
 # ADR-0005: Currency cadence — TTLs, budgets, and the automation gate
 
-- **Status:** Accepted, amended 2026-10-02 and 2026-10-16 (see *What changed* below), and 2026-11-23 by [ADR-0022](0022-evidence-not-identity-sets-the-lease.md)
+- **Status:** Accepted, amended 2026-10-02 and 2026-10-16 (see *What changed* below), 2026-11-23 by [ADR-0022](0022-evidence-not-identity-sets-the-lease.md), and 2026-12-17 (see *What changed* below)
 - **Date:** 2026-09-19
 - **Deciders:** Dandy Taylor
 - **Phase:** 1 (inventory, map & decide)
@@ -131,3 +131,11 @@ moved its horizon to 365d, which also gave its human stamps a year. **A domain m
 nothing is unchanged. `check-kb` fails an `agent_ttl` that is not shorter than the horizon, so the
 trust tier between agent and human stamps cannot be declared away. `kb-verify` and `kb-due` read it
 through `check-kb`'s rule.
+
+## What changed on 2026-12-17
+
+"Absent is not fresh" (§5 above) gains one exception. A section marked `status: PRACTICE` (contract 2.8,
+CONVENTIONS §8) holds a rule drawn from observed work, to which currency does not apply, so having no
+stamp makes it neither `unknown` nor stale, and a sweep does not queue it as missing currency. Every other
+section with no stamp is `unknown` as before. See [ADR-0022](0022-evidence-not-identity-sets-the-lease.md),
+amended the same day, for what the counts do.

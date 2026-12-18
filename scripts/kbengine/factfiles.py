@@ -35,6 +35,8 @@ RECHECK = re.compile(r"^Recheck(\s*\(attended\))?:\s*(.+?)\s*$")
 CITATION_STOP = re.compile(r"^(Source:|Verified:|Recheck(?:\s*\(attended\))?:|#{1,6}\s)")
 CONFLICTED = re.compile(r"^\s*status:\s*CONFLICTED\b")
 UNCORROBORATED = re.compile(r"^\s*status:\s*UNCORROBORATED\b")
+# An observation-derived practice rule, to which currency does not apply (§8, contract 2.8).
+PRACTICE = re.compile(r"^\s*status:\s*PRACTICE\b")
 # Indented, a stamp looks stamped and certifies nothing, and its Recheck never runs (§7).
 INDENTED = re.compile(r"^\s+(Verified|Recheck)(?:\s*\(attended\))?:")
 ROUTER_LINK = re.compile(r"\[([^\]]+)\]\(([^)#]+\.md)\)")
@@ -114,6 +116,7 @@ class Section:
     text: str            # every line of the section, heading included
     conflicted: bool = False
     uncorroborated: bool = False
+    practice: bool = False      # a practice rule: served, but outside currency and assertion coverage (§8)
     has_content: bool = False   # a line that is not blank, a Source: line or a CONFLICTED marker
     sources: list = field(default_factory=list)
     stamps: list = field(default_factory=list)          # every stamp, in order
@@ -136,7 +139,9 @@ class Section:
 
     @property
     def sourced(self) -> bool:
-        return self.in_scope and bool(self.sources)
+        """A section assertion coverage counts: in scope, with a Source: line, and not a practice rule
+        (no check applies to one, so it is neither asserted nor unasserted, §8)."""
+        return self.in_scope and bool(self.sources) and not self.practice
 
     @property
     def unsourced(self) -> bool:
@@ -145,7 +150,8 @@ class Section:
 
     @property
     def status(self):
-        return "CONFLICTED" if self.conflicted else "UNCORROBORATED" if self.uncorroborated else "served"
+        return ("CONFLICTED" if self.conflicted else "UNCORROBORATED" if self.uncorroborated
+                else "PRACTICE" if self.practice else "served")
 
 
 def sections(text):
@@ -202,6 +208,8 @@ def sections(text):
         else:
             if UNCORROBORATED.match(line):
                 cur.uncorroborated = True
+            if PRACTICE.match(line):
+                cur.practice = True
             if m := INDENTED.match(line):
                 cur.indented.append((n, m.group(1)))
             cur.has_content = cur.has_content or bool(line.strip())
@@ -283,11 +291,12 @@ def tree_from(blobs):
 
 
 def unstamped_keys(secs):
-    """(heading, Source: line) for each Source: line in a served section (not CONFLICTED, §8) with
-    no Verified: stamp of its own: unknown, not fresh (§7). One per source, not per section (§6
+    """(heading, Source: line) for each Source: line in a served section (not CONFLICTED, §8, and not
+    a practice rule, to which currency does not apply) with no Verified: stamp of its own: unknown,
+    not fresh (§7). One per source, not per section (§6
     stacks one stamp per source; #64). kb-due compares these with the last sweep's to name only
     new ones (#142)."""
-    return [(s.heading, src.text) for s in secs if s.served
+    return [(s.heading, src.text) for s in secs if s.served and not s.practice
             for src in s.sources if src.stamp is None]
 
 

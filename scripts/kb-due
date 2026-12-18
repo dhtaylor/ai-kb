@@ -65,6 +65,11 @@ asserted (or none sourced) prints nothing.
                              so they are told apart from category 2, and the budget does not cap
                              them (issue #63).
 
+  7. practice rules        — sections marked `status: PRACTICE` (§8, contract 2.8): rules drawn from observation,
+                             to which currency does not apply. They are in none of the counts above, and the
+                             nudge does not name them, or it would nag about what cannot be settled. Plain
+                             kb-due counts them on each tree's line, so they stay visible.
+
   A tree whose Attention items say nothing beyond full coverage contributes no line at all, and so
   does a tree whose
   root INDEX.md declares `archived: <date or reason>` (issue #141): a read-only archive cannot act on
@@ -395,8 +400,11 @@ def main(argv) -> int:
             continue
         un = a.unstamped_total   # the full count, never the nudge's new-since-sweep one (#142)
         un = 0 if isinstance(un, Failed) else un
+        pr = a.practice   # held apart from every count above: currency does not apply to a practice rule (§8)
+        pr = 0 if isinstance(pr, Failed) else pr
         print(f"  {'DUE ' if a.sweep.due else 'ok  '} {label(a.tree):<28} swept {when:<14} "
-              f"(every {a.sweep.interval}d)" + (f"  {plural(un, 'unstamped source')}" if un else ""))
+              f"(every {a.sweep.interval}d)" + (f"  {plural(un, 'unstamped source')}" if un else "")
+              + (f"  {plural(pr, 'practice rule')}" if pr else ""))
     print(f"\n{len(due)} of {len(rows)} tree(s) due for a sweep"
           + ("" if due else " — nothing to do"))
     return 0

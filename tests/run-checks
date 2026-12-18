@@ -81,7 +81,7 @@ patch() {
 # quoted, --contract banana is a bare word. Each value is written verbatim, so a trailing
 # comment is part of it.
 build_clean() {
-  local d="$1" scope=general swept=never contract='"2.7"' budget=5 stamp=2026-09-22 horizon=90d
+  local d="$1" scope=general swept=never contract='"2.8"' budget=5 stamp=2026-09-22 horizon=90d
   shift
   case "${1:-}" in --*) ;; *) scope="${1:-general}"; shift 2>/dev/null ;; esac
   while [ $# -gt 0 ]; do
@@ -1030,6 +1030,15 @@ case_run "kb-retrieve: a section restamped since the failure is not reported as 
   krhas 'has a newer `Verified:` line'
 case_run "kb-retrieve: a failed check is never a reason to refuse" 0 "" -- \
   krhas "never refuse, withhold or soften a fact for a failed check"
+# #273 (contract 2.8): a PRACTICE section is served as an ordinary fact and named for what it is.
+case_run "kb-retrieve: a PRACTICE section is named a practice rule from observation, with its since: date" 0 "" -- \
+  krhas 'a practice rule from observation, since <date>'
+case_run "kb-retrieve: ...it is neither someone's word nor unstamped, and never called checked" 0 "" -- \
+  krhas "so it is neither someone's word nor unstamped"
+case_run "kb-retrieve: ...it is flagged before the answer, and served, not refused" 0 "" -- \
+  krhas 'Resting on a practice rule from observation, since 2026-12-01: <the rule>'
+case_run "kb-retrieve: ...as an ordinary fact, not refused and not caveat-first" 0 "" -- \
+  krhas "Serve it as an ordinary fact, not refused and not caveat-first"
 # #201: only fact files hold assertions. A Recheck in an episodic note, a source stub or a router
 # is an example or a record, and was run.
 build_clean "$TMP/vnonfact"
@@ -1067,6 +1076,100 @@ case_run "--apply leaves a CONFLICTED section's stamp as it was (#276)" 0 "Verif
   grep -F "Verified: 2026-01-01" "$TMP/vconf/widgets.md"
 case_run "a CONFLICTED section's passing Recheck still runs (#276)" 0 "PASS widgets.md § Colour" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes
+
+# #276 gaps 2-4 (CONVENTIONS §7, §8): a Recheck under a CONFLICTED or UNCORROBORATED section is a
+# tripwire. It asserts that the dispute, or the single-source state, still stands, so it runs on every
+# pass whatever the stamp's age, ahead of the stamps due by age; its failure is a person's decision
+# whether the dispute is resolved (its own queue category); it is never restamped; and it is not an
+# asserted stamp, so it earns no place in assertion coverage.
+build_trip() { # build_trip <dir> [recheck for both sections]
+  build_clean "$1"
+  patch "$1/widgets.md" "s/^Verified: 2026-09-22 .*\$/&\nRecheck: true/"
+  printf '\n## Colour\n\nstatus: CONFLICTED · since: 2026-10-01\n\nClaim A: red. Claim B: blue.\n\nSource: manual\nVerified: 2026-10-05 · by: agent · method: manual\nRecheck: %s\n' "${2:-true}" >> "$1/widgets.md"
+  printf '\n## Calibration\n\nstatus: UNCORROBORATED · since: 2026-10-01\n\nA widget is calibrated to 3 mm.\n\nSource: a community forum post\nVerified: 2026-10-05 · by: agent · method: manual\nRecheck: %s\n' "${2:-true}" >> "$1/widgets.md"
+}
+build_trip "$TMP/vtrip"
+case_run "tripwire: a Recheck under a CONFLICTED section is listed to run though its stamp is fresh (#276)" 0 "widgets.md § Colour  (5d, tripwire: runs every pass)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip"
+case_run "tripwire: ...and one under an UNCORROBORATED section" 0 "widgets.md § Calibration" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip"
+case_run "tripwire: ...while an asserted stamp inside its horizon is not listed" 0 "2 due to run" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip"
+case_run "tripwire: --yes --unattended, the scheduled pass, runs them" 0 "PASS widgets.md § Colour" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip" --yes --unattended
+case_run "tripwire: ...and the single-source one" 0 "PASS widgets.md § Calibration" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip" --yes --unattended
+case_run "tripwire: --apply skips a passing CONFLICTED one, as before" 0 "skipped 1 CONFLICTED section(s)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip" --yes --apply
+case_run "tripwire: --apply skips a passing UNCORROBORATED one too, and names it" 0 "skipped 1 UNCORROBORATED section(s)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtrip" --yes --apply
+case_run "tripwire: ...leaving both stamps as they were" 0 "" -- \
+  bash -c '[ "$(grep -c "^Verified: 2026-10-05" "$1")" = 2 ]' _ "$TMP/vtrip/widgets.md"
+build_trip "$TMP/vtripfail" false
+case_run "tripwire: a failure says a person decides whether the dispute is resolved" 1 "decides whether the dispute is resolved" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtripfail" --yes --unattended
+case_run "tripwire: ...and is queued as a resolution-recheck, not a stale-recheck" 0 "" -- \
+  bash -c 'grep -c "category: \"resolution-recheck\"" "$1" | grep -qx 2 && ! grep -q "category: \"stale-recheck\"" "$1"' _ "$TMP/vtripfail/needs-attention.md"
+case_run "tripwire: ...which does not demote the asserted stamp beside it" 0 "assertion coverage 1 of 2 sourced section" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/vtripfail" --nudge
+case_run "tripwire: coverage counts the single-source section as sourced and unasserted, the disputed one not at all" 0 "assertion coverage 1 of 2 sourced section" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/vtrip" --nudge
+# the budget: tripwires take it before the stamps due by age
+build_trip "$TMP/vtripbud"
+patch "$TMP/vtripbud/widgets.md" '0,/^Verified: 2026-09-22 .*$/s//Verified: 2026-01-01 · by: agent · method: manual/'
+case_run "tripwire: within the budget, tripwires run before the stamps due by age (budget 2: both tripwires, the old stamp waits)" 0 "1 more past the budget" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtripbud" --budget 2
+case_run "tripwire: ...the old stamp is the one left out" 0 "" -- \
+  bash -c '! "$1/scripts/kb-verify" "$2" --budget 2 | grep -A40 "Commands" | grep -q "§ Limits"' _ "$ENGINE" "$TMP/vtripbud"
+build_trip "$TMP/vtripatt"
+patch "$TMP/vtripatt/widgets.md" '0,/^Recheck: true$/! s/^Recheck: true$/Recheck (attended): true/'
+case_run "tripwire: an attended one is skipped by the scheduled pass, like any attended assertion" 0 "attended assertion(s) skipped" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vtripatt" --unattended
+
+# status: PRACTICE (contract 2.8, #273): a rule drawn from observed work, to which currency does not
+# apply. Served as any section is, outside the unstamped and stale counts, assertion coverage and the
+# verified: floor, counted on its own by kb-due and kb-report; check-kb rejects the marker on a section
+# that also carries a stamp or a Recheck, from 2.8, and warns about it below 2.8.
+build_prac() { # build_prac <dir> <contract, quoted> [lines after the Source: line]
+  build_clean "$1" --contract "$2"
+  printf '\n## Rule\n\nstatus: PRACTICE · since: 2026-12-01\n\nAlways report the denominator.\n\nSource: manual\n%s' "${3:-}" >> "$1/widgets.md"
+}
+build_prac "$TMP/prac" '"2.8"'
+case_run "practice: an unstamped PRACTICE section passes check-kb at 2.8" 0 "clean" -- "$ENGINE/scripts/check-kb" "$TMP/prac"
+case_run "practice: ...and needs no golden case, as an UNCORROBORATED one does" 0 "clean" -- "$ENGINE/scripts/check-golden" "$TMP/prac"
+build_prac "$TMP/pracfloor" '"2.8"'
+patch "$TMP/pracfloor/widgets.md" 's/^scope: general$/&\nverified: 2026-09-22/'
+case_run "practice: the verified: floor ignores it, so a declared floor over the stamped sections holds" 0 "clean" -- "$ENGINE/scripts/check-kb" "$TMP/pracfloor"
+build_prac "$TMP/pracstamp" '"2.8"' 'Verified: 2026-10-01 · by: agent · method: manual
+'
+case_run "practice: a Verified: stamp on it fails check-kb from 2.8" 1 "status: PRACTICE" -- "$ENGINE/scripts/check-kb" "$TMP/pracstamp"
+case_run "practice: ...naming what is wrong" 1 "Verified: stamp" -- "$ENGINE/scripts/check-kb" "$TMP/pracstamp"
+build_prac "$TMP/pracrecheck" '"2.8"' 'Recheck: true
+'
+case_run "practice: a Recheck: on it fails check-kb from 2.8" 1 "Recheck:" -- "$ENGINE/scripts/check-kb" "$TMP/pracrecheck"
+build_prac "$TMP/pracold" '"2.7"' 'Verified: 2026-10-01 · by: agent · method: manual
+Recheck: true
+'
+case_run "practice: below 2.8 the same section is a warning, not a failure" 0 "fails from contract 2.8" -- "$ENGINE/scripts/check-kb" "$TMP/pracold"
+case_run "practice: below 2.8 the marker itself is said to belong to 2.8" 0 "status: PRACTICE is a contract 2.8 marker" -- "$ENGINE/scripts/check-kb" "$TMP/pracold"
+build_prac "$TMP/pracnote" '"2.7"'
+case_run "practice: a library behind is told what 2.8 adds" 0 "2.8: A section may be marked" -- "$ENGINE/scripts/check-kb" "$TMP/pracnote"
+case_run "practice: ...and at 2.8 the marker draws no warning" 1 "" -- \
+  bash -c '"$1" "$2" | grep -q "WARN"' _ "$ENGINE/scripts/check-kb" "$TMP/prac"
+case_run "practice: plain kb-due counts it on its own, not as an unstamped source" 0 "1 practice rule" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/prac"
+case_run "practice: ...and plain kb-due counts no unstamped source" 1 "" -- \
+  bash -c '"$1" "$2" | grep -q "unstamped"' _ "$ENGINE/scripts/kb-due" "$TMP/prac"
+case_run "practice: the nudge neither counts it unstamped nor names it" 1 "" -- \
+  bash -c '"$1" "$2" --nudge | grep -qi "unstamped source (\|practice rule"' _ "$ENGINE/scripts/kb-due" "$TMP/prac"
+case_run "practice: the weekly report counts it beside assertion coverage" 0 "assertion coverage 0 of 1 sourced section; 1 practice rule" -- \
+  bash -c '"$1" "$2" --out "$3" >/dev/null; cat "$3"/*.md' _ "$ENGINE/scripts/kb-report" "$TMP/prac" "$TMP/prac-reports"
+case_run "practice: kb-verify has nothing to judge in it" 0 "1 stamped section(s), 0 with a Recheck" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/prac"
+build_clean "$TMP/pracctl"
+printf '\n## Bare\n\nA widget hums.\n\nSource: manual\n' >> "$TMP/pracctl/widgets.md"
+case_run "practice: control: the same section without the marker is an unstamped source the nudge names" 0 "1 unstamped source (never verified)" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/pracctl" --nudge
 
 # #274: an assertion runs in a fresh temporary directory with stdin closed; KB_FACT_DIR names the
 # fact file's directory. A tool that writes into its cwd cannot litter the library, and a check
@@ -2596,7 +2699,7 @@ KIHOME="$TMP/kihome"; mkdir -p "$KIHOME"
 mkdir -p "$TMP/kiproj"; git init -q "$TMP/kiproj"
 env -i HOME="$KIHOME" PATH="$PATH" KB_ENGINE_ROOT="$ENGINE" sh -c "cd '$TMP/kiproj' && '$ENGINE/scripts/kb-init'" >/dev/null 2>&1
 case_run "kb-init's router declares the contract version it was built to" 0 "" -- \
-  grep -qxF 'kb_contract: "2.7"' "$TMP/kiproj/knowledge/INDEX.md"
+  grep -qxF 'kb_contract: "2.8"' "$TMP/kiproj/knowledge/INDEX.md"
 case_run "kb-init's project hook includes the secret scan" 0 "" -- \
   grep -q 'scripts/check-secrets' "$TMP/kiproj/.githooks/pre-commit"
 case_run "kb-init's project hook resolves links against the registered libraries" 0 "" -- \
@@ -4605,6 +4708,26 @@ case_run "check-xlinks: a local-only library declared by its path resolves as an
 ltx pathvsurl https://github.com/acme/ltb.git "$LT/x-pathvsurl/ltb"
 case_run "check-xlinks: once that library has a remote, a path in links_to is a dependency mismatch (#212)" 0 "dependency mismatch" -- \
   env HOME="$LT/x-pathvsurl/home" "$ENGINE/scripts/check-xlinks" --installed
+
+# #271: a local-only library sitting under home is listed under links_to: as `~/...`, since the absolute
+# path carries the user name and check-secrets blocks it as PII. Origins compare with a leading ~ expanded,
+# so the two forms name one folder. Applies at every contract version: check-kb never rejected `~`.
+case_run "origins: ~/ and the absolute path under HOME are the same origin (#271)" 0 "" -- same_origin '~/libs/ltb' "$HOME/libs/ltb"
+case_run "origins: ...and a bare ~ is HOME" 0 "" -- same_origin '~' "$HOME"
+case_run "origins: ~/ under another folder is another origin" 1 "" -- same_origin '~/libs/ltb' "$HOME/other/ltb"
+case_run "origins: only a leading ~ or ~/ is expanded: ~user is left as written" 1 "" -- same_origin '~root/libs/ltb' "/root/libs/ltb"
+case_run "origins: ...and a ~ inside a path is no home" 1 "" -- same_origin '/srv/~/libs/ltb' "/srv/$HOME/libs/ltb"
+ltx tilde "$LT/x-tilde/home/ltb.git" '~/ltb.git'
+case_run "check-xlinks: a links_to ~/ path is the origin it names: no dependency mismatch (#271)" 1 "has no slug 'gadgets'" -- \
+  env HOME="$LT/x-tilde/home" "$ENGINE/scripts/check-xlinks" --installed
+ltx tildeother "$LT/x-tildeother/home/ltb.git" '~/elsewhere.git'
+case_run "check-xlinks: ...and a ~/ path to somewhere else is still a mismatch" 0 "dependency mismatch" -- \
+  env HOME="$LT/x-tildeother/home" "$ENGINE/scripts/check-xlinks" --installed
+build_clean "$LT/tildedecl"; lt_link "$LT/tildedecl" ltb; lt_declare "$LT/tildedecl" ltb '~/somewhere/ltb'
+case_run "links_to: a ~/ path passes check-kb at every version (#271)" 0 "clean" -- "$ENGINE/scripts/check-kb" "$LT/tildedecl"
+build_clean "$LT/tildeold" --contract '"2.6"'; lt_link "$LT/tildeold" ltb; lt_declare "$LT/tildeold" ltb '~/somewhere/ltb'
+case_run "links_to: ...and at 2.6, with no warning of it" 1 "" -- \
+  bash -c '"$1" "$2" | grep -q "^WARN.*links_to"' _ "$ENGINE/scripts/check-kb" "$LT/tildeold"
 ltx unregistered unregistered https://github.com/acme/ltb.git
 case_run "check-xlinks: an unregistered dependency warns, naming the origin to add" 0 "kb-library add https://github.com/acme/ltb.git" -- \
   env HOME="$LT/x-unregistered/home" "$ENGINE/scripts/check-xlinks" --installed

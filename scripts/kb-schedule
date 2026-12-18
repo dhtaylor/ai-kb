@@ -8,7 +8,8 @@ there is no systemd. `remove` takes it all out again.
 The job, `kb-schedule run`, does for every registered library, in order:
 
   1. detection, which only ever queues: kb-verify --yes --unattended (assertions that need no
-     person, run with no inherited credentials) and kb-sources --yes;
+     person, run with no inherited credentials, and every tripwire, a Recheck under a CONFLICTED or
+     UNCORROBORATED section, whatever its stamp's age, #276) and kb-sources --yes;
   2. preparation, only if chosen at install (`--prepare`), because it is a model run that costs
      money: kb-prepare distill and kb-prepare audit, each under the dollar cap chosen;
 

@@ -116,6 +116,76 @@ class Conflicted(Lib):
         self.assertEqual([(s.heading, s.conflicted) for s in got.stamps], [("Plain", False), ("Disputed", True)])
 
 
+def marked(title, marker, age=None, recheck=None, attended=False):
+    """A section under a status marker (§8), stamped `age` days ago when it is."""
+    s = f"\n## {title}\n\n{marker}\n\nA claim about {title}.\n\nSource: manual\n"
+    if age is not None:
+        s += f"Verified: {ago(age)} · by: agent · method: manual\n"
+    if recheck:
+        s += f"Recheck{' (attended)' if attended else ''}: {recheck}\n"
+    return s
+
+
+DISPUTED = "status: CONFLICTED · since: 2026-01-01"
+SINGLE = "status: UNCORROBORATED · since: 2026-10-01"
+PRACTICE = "status: PRACTICE · since: 2026-12-01"
+
+
+class Tripwire(Lib):
+    """#276: a Recheck under a CONFLICTED or UNCORROBORATED section asserts that the dispute or the
+    single-source state still stands. It is not a check of the claim, so it earns neither the full
+    horizon nor a place in assertion coverage, and it runs on every pass whatever the stamp's age."""
+
+    def test_a_recheck_under_a_disputed_or_single_source_section_is_a_tripwire(self):
+        self.write("widgets.md", section("Plain", 20, recheck="true"),
+                   marked("Disputed", DISPUTED, 20, "true"), marked("Single", SINGLE, 20, "true"),
+                   marked("Bare tripwire", SINGLE, 20))
+        got = self.sweep()
+        self.assertEqual([(s.heading, s.tripwire, s.asserted) for s in got.stamps],
+                         [("Plain", False, True), ("Disputed", True, False), ("Single", True, False),
+                          ("Bare tripwire", False, False)])
+        self.assertEqual([s.heading for s in got.tripwires], ["Disputed", "Single"])
+
+    def test_a_tripwire_is_never_due_by_age_and_a_disputed_one_has_no_lease(self):
+        self.write("widgets.md", marked("Disputed", DISPUTED, 300, "true"), marked("Single", SINGLE, 300, "true"))
+        got = self.sweep()
+        self.assertEqual([(s.heading, s.lease, s.due) for s in got.stamps],
+                         [("Disputed", None, False), ("Single", 9, True)])
+        self.assertEqual(got.due, ())
+        self.assertEqual([s.lease_label for s in got.stamps],
+                         ["tripwire: runs every pass", "short lease: its Recheck asserts the single-source state, not the claim"])
+
+    def test_an_old_single_source_stamp_is_stale_for_a_person_though_it_has_a_recheck(self):
+        self.write("widgets.md", marked("Single", SINGLE, 300, "true"), marked("Fresh", SINGLE, 1, "true"),
+                   marked("Disputed", DISPUTED, 300, "true"))
+        self.assertEqual([s.heading for s in self.sweep().stale], ["Single"])
+
+    def test_a_tripwire_does_not_count_toward_assertion_coverage_but_stays_sourced(self):
+        self.write("widgets.md", section("Plain", 1, recheck="true"), marked("Disputed", DISPUTED, 1, "true"),
+                   marked("Single", SINGLE, 1, "true"))
+        self.assertEqual(tuple(self.sweep().coverage), (1, 2))
+
+    def test_a_tripwire_is_listed_in_rechecks_so_all_runs_it(self):
+        self.write("widgets.md", marked("Disputed", DISPUTED, 1, "true"))
+        self.assertEqual([s.heading for s in self.sweep().rechecks], ["Disputed"])
+
+
+class Practice(Lib):
+    """§8, contract 2.8: a practice rule has no currency to speak of, so it is no stamp, no stale
+    debt and no part of assertion coverage."""
+
+    def test_a_practice_section_is_outside_stamps_stale_and_coverage(self):
+        self.write("widgets.md", marked("Rule", PRACTICE), marked("Unchecked", "", None), section("A", 1, recheck="true"))
+        got = self.sweep()
+        self.assertEqual([s.heading for s in got.stamps], ["A"])
+        self.assertEqual(tuple(got.coverage), (1, 2))
+
+    def test_a_stamp_wrongly_left_on_a_practice_section_is_not_judged(self):
+        self.write("widgets.md", marked("Rule", PRACTICE, 300, "true"))
+        got = self.sweep()
+        self.assertEqual((got.stamps, got.due, got.stale, tuple(got.coverage)), ((), (), (), (0, 0)))
+
+
 class Lint(Lib):
     def test_a_fragment_reused_across_two_files_flags_both_stamps(self):
         self.write("widgets.md", section("One", 20, recheck=REUSED))

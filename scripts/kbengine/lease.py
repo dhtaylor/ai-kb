@@ -22,14 +22,16 @@ also passes each through queue.stored, since the queue escapes, truncates and de
     Leases.stamps      every stamp of the fact files, in file and line order.
     Leases.rechecks    those with a Recheck:, oldest first, however fresh (kb-verify --all).
     Leases.due         the rechecks past their lease, oldest first, uncapped, attended included.
-    Leases.stale       the stamps past their lease with no Recheck:, in file order.
+    Leases.stale       the stamps past their lease with no Recheck:, in file order, and the old stamps of
+                       UNCORROBORATED sections, whose Recheck: does not check their claim (see below).
+    Leases.tripwires   the tripwires (below), oldest first: kb-verify runs them on every pass.
     Leases.coverage    Coverage(asserted, sourced): see below.
     Leases.weak        the WEAK warnings kb-verify prints; outside: the OUTSIDE ones.
 
     Stamp              file, heading, line (0-based, of the Verified: line), date, by, method, cmd (the
                        Recheck: command or None), attended, lint (the lint's finding kinds, a tuple),
                        failed (an open stale-recheck record covers this stamp), asserted, age (days),
-                       lease (days), lease_label, due, conflicted (its section is CONFLICTED).
+                       lease (days), lease_label, due, conflicted (its section is CONFLICTED), tripwire.
 
 An asserted stamp is a passing Recheck:, attended or not, whoever wrote it. "Passing" means two things
 and no more: the lint does not flag the assertion (lint is empty), and no open stale-recheck record in
@@ -51,6 +53,19 @@ An asserted stamp's lease is the full horizon; every other stamp's is the short 
 is due once its age exceeds its lease (age equal to the lease is not due). The lease label reads "full
 horizon", "short lease: <lint kinds>" with "failed-recheck" after them when failed, or "short lease: no
 Recheck".
+
+A Recheck: under a CONFLICTED or UNCORROBORATED section is a tripwire (#276, CONVENTIONS §7, §8): it
+asserts that the dispute, or the single-source state, still stands, not that the claim is true, and its
+failure means a person should decide whether that has resolved. So it is never asserted: it earns no full
+horizon and no place in assertion coverage (an UNCORROBORATED section stays in the count of sourced
+sections, unasserted; a CONFLICTED one is not served and was never in it). It is never due by age either:
+it runs on every pass (Leases.tripwires), so it is not a recheck to nag about, and a CONFLICTED stamp has
+no lease at all, since it certifies nothing. An UNCORROBORATED stamp is someone's word about its claim, so
+it is on the short lease and stale once past it, for a person to re-read the source.
+
+A PRACTICE section (§8, contract 2.8) is outside all of this: currency does not apply to a rule drawn from
+observation, so its stamps, if it wrongly carries any (check-kb rejects them), are not judged, and it is
+not a sourced section.
 
 Without a horizon no lease applies: lease is None, due and stale are empty and every stamp's due is
 false, but coverage and the lint still work. A horizon with no usable unasserted_ttl (a whole number
@@ -91,6 +106,8 @@ class Stamp:
     lease_label: object  # None without a horizon
     due: bool
     conflicted: bool = False   # its section is CONFLICTED (§8): a stamp there certifies nothing (§7)
+    tripwire: bool = False     # its Recheck: sits under a CONFLICTED or UNCORROBORATED section (#276)
+    uncorroborated: bool = False   # its section is UNCORROBORATED (§8)
 
 
 @dataclass(frozen=True)
@@ -99,6 +116,7 @@ class Leases:
     rechecks: tuple
     due: tuple
     stale: tuple
+    tripwires: tuple
     coverage: Coverage
     weak: tuple
     outside: tuple
@@ -114,7 +132,13 @@ def record_file(root, path) -> str:
     return pathlib.Path(path).relative_to(root).as_posix()
 
 
-def _label(cmd, kinds: tuple, failed: bool, asserted: bool) -> str:
+TRIPWIRE_LABELS = {"conflicted": "tripwire: runs every pass",
+                   "uncorroborated": "short lease: its Recheck asserts the single-source state, not the claim"}
+
+
+def _label(cmd, kinds: tuple, failed: bool, asserted: bool, tripwire=None) -> str:
+    if tripwire:
+        return TRIPWIRE_LABELS[tripwire]
     if asserted:
         return "full horizon"
     kinds += ("failed-recheck",) if failed else ()
@@ -164,12 +188,15 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
     parsed = []       # (section, [stamp as the lint reads it])
     for f in tree.facts:        # a Recheck in a note, a stub or a router is an example, not an assertion
         for sec in f.sections:
+            if sec.practice:    # currency does not apply to a practice rule (§8, contract 2.8)
+                continue
             parsed.append((sec, [
                 {"file": f.path, "heading": sec.title if sec.level else "(file)", "line": st.line - 1,
                  "date": datetime.date.fromisoformat(st.date), "by": st.by or "agent",
                  "method": st.method or "unknown", "cmd": st.recheck and st.recheck.cmd,
                  "attended": bool(st.recheck and st.recheck.attended),
-                 "conflicted": sec.conflicted} for st in sec.stamps]))
+                 "conflicted": sec.conflicted, "uncorroborated": sec.uncorroborated}
+                for st in sec.stamps]))
     open_failed = _failed(tree)
     found = lint.assess(tree.root, [r for _, rows in parsed for r in rows if r["cmd"]])
 
@@ -181,13 +208,19 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
             key = (queue.stored(record_file(tree.root, r["file"]), False),
                    queue.stored(r["heading"], True))
             failed = bool(r["cmd"]) and _covers(open_failed.get(key, ()), r)
-            asserted = bool(r["cmd"]) and not kinds and not failed
+            kind = "conflicted" if r["conflicted"] else "uncorroborated" if r["uncorroborated"] else None
+            tripwire = bool(r["cmd"]) and kind is not None
+            asserted = bool(r["cmd"]) and not kinds and not failed and not tripwire
             age = (today - r["date"]).days
             days = None if horizon is None else horizon if asserted else unasserted_ttl
+            if tripwire and kind == "conflicted":
+                days = None          # it certifies nothing (§7), so it has no lease to be past
             made.append(Stamp(r["file"], r["heading"], r["line"], r["date"], r["by"], r["method"],
                               r["cmd"], r["attended"], kinds, failed, asserted, age, days,
-                              None if horizon is None else _label(r["cmd"], kinds, failed, asserted),
-                              days is not None and age > days, r["conflicted"]))
+                              None if horizon is None else _label(r["cmd"], kinds, failed, asserted,
+                                                                  kind if tripwire else None),
+                              days is not None and age > days, r["conflicted"], tripwire,
+                              r["uncorroborated"]))
         stamps += made
         if sec.sourced:
             sourced += 1
@@ -195,5 +228,7 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
 
     rechecks = tuple(sorted((s for s in stamps if s.cmd), key=lambda s: s.date))
     return Leases(tuple(stamps), rechecks,
-                  tuple(s for s in rechecks if s.due), tuple(s for s in stamps if s.due and not s.cmd),
+                  tuple(s for s in rechecks if s.due and not s.tripwire),
+                  tuple(s for s in stamps if s.due and (not s.cmd or (s.tripwire and s.uncorroborated))),
+                  tuple(s for s in rechecks if s.tripwire),
                   Coverage(hit, sourced), found.weak, found.outside)

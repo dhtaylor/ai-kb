@@ -95,3 +95,30 @@ the engine could prove were the ones it kept asking a person to re-check.
   nothing. `kbengine.lease` reads the queue itself, so `kb-verify`, the nudge, the weekly report and
   `--summary` follow from the one sweep, and `kb-retrieve` says the section's check last failed and
   flags the fact as someone's word, without refusing it. No contract version changes.
+
+## What changed on 2026-12-17 (contract 2.8, #273 and #276)
+
+Decision 8 makes assertion coverage the headline number, and decision 9 accepts that a library whose
+facts no command can decide stays honestly unasserted. Two kinds of section sat badly under both.
+
+- **A practice rule is outside the count (#273).** A rule folded from first-hand work sessions has no
+  system to query and no document to re-read, so "no evidence, no re-stamp" (§7) keeps it unstamped for
+  good. It stood in every unstamped count and in coverage's denominator, so the nudge could never reach
+  zero and the real debt hid among rules nothing can check. Contract 2.8 adds the section marker
+  `status: PRACTICE · since: <date>` (§8). Such a section is served, is no unstamped source, no stale
+  stamp and no sourced section in coverage, and is out of the `verified:` floor; `kb-due` and
+  `kb-report` count it on its own. `check-kb` fails the marker on a section that also carries a stamp
+  or a `Recheck:`, from 2.8. A `method:` that dates an observation stays refused: a date with nothing
+  behind it is the thing §7 forbids.
+- **A `Recheck:` under a `CONFLICTED` or `UNCORROBORATED` section is a tripwire (#276).** It asserts
+  that the dispute, or the single-source state, still stands, not that the claim is true. Decision 1
+  said a passing `Recheck:` makes a stamp asserted; a tripwire does not, because it does not check the
+  claim, so it earns neither the full horizon nor a place in coverage. A `CONFLICTED` section was
+  already outside coverage. An `UNCORROBORATED` one stays among the sourced sections, unasserted: its
+  claim is served, and a library holding one reads below full coverage until its authority speaks.
+  Its failure is queued as `resolution-recheck`, since a person decides whether the dispute is
+  resolved, not whether a fact is stale; it demotes nothing. `kb-verify` runs every tripwire on every
+  pass, ahead of the stamps due by age and within the budget, and `--apply` never restamps one.
+- **Neither is versioned except the marker.** The tripwire reading and the counting apply to every
+  library, as the lease change did; only the `PRACTICE` marker is gated at 2.8, and below it `check-kb`
+  warns.
