@@ -6,6 +6,12 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `check-secrets --all` and `--range` read history through two long-lived git processes, not two per
+  object (#287). `queue_blobs` forked `git cat-file -t` and `git cat-file -p` for every object
+  `rev-list --objects` printed, which was most of a history scan once #278 had batched the passes. It now runs
+  one `cat-file --batch-check` to keep the blobs and one `cat-file --batch` to stream them, cut into files by the
+  size in each header (so a blob with NULs or no final newline is written byte for byte). Findings, names,
+  exemptions and exit codes are unchanged; only the wall time drops.
 - `check-secrets` no longer flags an Azure Pipelines task reference, a line that is only `task: <Name>@<N>`
   such as `- task: UsePythonVersion@0` (part of #184; lint-allow: example). A random token after `task:`, the same
   `Name@N` under another key and a `user:pass@host` credential are still flagged.
