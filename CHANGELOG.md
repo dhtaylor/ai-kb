@@ -27,6 +27,12 @@ engine release it was last verified against in its own release notes.
   longer swallows the caller's. CONVENTIONS §7 says so and adds that a Recheck must not write outside its
   temporary directory. No Recheck in the registered libraries reads its working directory. No contract
   version changes: what a library must hold is as before (CONVENTIONS §14).
+- `check-secrets` runs each pass once per scan instead of once per file (#278). `secret-entropy` and
+  `pii-scan` take `--stdin0`, a NUL-separated list of paths on standard input, and print
+  `PATH:LINE:text` for each hit; `check-secrets` uses it for the staged, `--worktree`, `--file` and
+  `--all` scans (history blobs are written to a temp directory first). Findings, exemptions,
+  `lint-allow` and exit codes are unchanged; a scan of a large library is several times faster.
+
 ## v0.6.1 — 2026-11-25
 
 Changes since v0.6.0. A patch release: no script, skill, agent or contract changes. This engine

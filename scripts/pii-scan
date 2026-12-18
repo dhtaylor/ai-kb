@@ -3,7 +3,9 @@
 
 Reads one file, prints `LINE:text` for each line holding one (at most 3), exits 0
 either way — check-secrets decides what a hit means. Given a directory, it scans every
-file under it (skipping .git) and prefixes each line with the file: `PATH:LINE:text`. Three rules, kept narrow
+file under it (skipping .git) and prefixes each line with the file: `PATH:LINE:text`.
+`--stdin0` reads a NUL-separated list of paths from stdin and scans them all in this one
+process, printing `PATH:LINE:text` for each (#278). Three rules, kept narrow
 because a hit blocks the commit:
 
   email    an address: local part, at sign, dotted domain (a file extension as the final label, as in an image name with a 2x suffix, does not count).
@@ -86,6 +88,18 @@ def scan(path, allow, prefix="", redact=False):
 def main():
     if sys.argv[1:2] == ["--redact"]:
         return scan(sys.argv[2], allowlist(), redact=True)
+    if sys.argv[1:2] == ["--stdin0"]:
+        allow = allowlist()
+        sys.stdout.reconfigure(errors="surrogateescape")
+        for raw in sys.stdin.buffer.read().split(b"\0"):
+            if not raw:
+                continue
+            path = os.fsdecode(raw)
+            try:
+                scan(path, allow, path + ":")
+            except OSError as e:
+                print(f"pii-scan: cannot read {path}: {e.strerror}", file=sys.stderr)
+        return
     target, allow = sys.argv[1], allowlist()
     if not os.path.isdir(target):
         return scan(target, allow)
