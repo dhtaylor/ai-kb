@@ -952,7 +952,7 @@ case_run "a stamp with no by: or method: is seen, and judged by its evidence (#2
 # ADR-0022 (#238): the lease follows the evidence. A lint-flagged assertion is on the short lease (9d of
 # 90d), and the report says so and why; a sound one is on the full horizon.
 build_clean "$TMP/vlease" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
-printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'\n" >> "$TMP/vlease/widgets.md"
+printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Widgets'\n" >> "$TMP/vlease/widgets.md"
 printf '\n## Old\n\nA widget weighs 2 kg.\n\nSource: manual\nVerified: %s · by: human · method: manual\nRecheck: true\n' \
   "$(date -d "$KB_TODAY -100 days" +%F)" >> "$TMP/vlease/widgets.md"
 case_run "lease: a lint-flagged assertion is due on the short lease, and the report names the finding" 0 \
@@ -1321,8 +1321,8 @@ case_run "weak recheck: the fixture library is otherwise clean" 0 "clean" -- "$E
 # pass silently, which read as a clean assertion. It is now reported as UNJUDGED, a warning of its own that
 # demotes nothing: the stamp stays asserted, on the full horizon, and in assertion coverage.
 build_clean "$TMP/vunj" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
-printf "Recheck: curl -fsSL https://docs.widgets.dev/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
-case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://docs.widgets.dev/a" -- \
+printf "Recheck: curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
+case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://example.com/a" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vunj"
 case_run "unjudged: ...under its own heading, apart from the weak ones" 0 "Assertions no heuristic looked at" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vunj"
@@ -1337,7 +1337,7 @@ printf "Recheck: python3 -c 'import sys; sys.exit(0)'\n" >> "$TMP/vnotunj/widget
 case_run "unjudged: control: a local assertion that fetches nothing is not reported" 1 "" -- \
   bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vnotunj"
 build_clean "$TMP/vjudged"
-printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
+printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
 case_run "unjudged: control: a fetch with a grep fragment is judged, not reported" 1 "" -- \
   bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vjudged"
 
@@ -1350,11 +1350,13 @@ build_clean "$TMP/vresv"
   printf '\n## Reserved grep\n\nSource: manual\n%s\n' "$S"
   printf "Recheck: curl -fsSL https://example.invalid/ | grep -q x\n"
   printf '\n## Reserved other\n\nSource: manual\n%s\n' "$S"
-  printf "Recheck: curl -fsSL https://sub.example.com/a | python3 -c 'import sys'\n"
+  printf "Recheck: curl -fsSL https://a.example.test/a | python3 -c 'import sys'\n"
   printf '\n## Real grep\n\nSource: manual\n%s\n' "$S"
   printf "Recheck: curl -fsSL https://docs.widgets.dev/a | grep -qF 'Title'\n"
   printf '\n## Real python\n\nSource: manual\n%s\n' "$S"
   printf "Recheck: curl -fsSL https://docs.widgets.dev/b | python3 -c 'import sys'\n"
+  printf '\n## Resolving\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://example.com | grep -q Example\n"
   printf '\n## Mixed\n\nSource: manual\n%s\n' "$S"
   printf "Recheck: curl -fsSL https://example.invalid/ https://docs.widgets.dev/c | grep -qF 'Mixed'\n"
 } >> "$TMP/vresv/widgets.md"
@@ -1365,6 +1367,8 @@ done
 case_run "reserved hosts: a real host grepped for one word is still WEAK" 0 "WEAK widgets.md § Real grep: greps 1 word" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vresv"
 case_run "reserved hosts: a real host asserted by python is still UNJUDGED" 0 "UNJUDGED widgets.md § Real python: fetches https://docs.widgets.dev/b" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vresv"
+case_run "reserved hosts: example.com resolves, so a short grep of it is still WEAK" 0 "WEAK widgets.md § Resolving: greps 1 word" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vresv"
 case_run "reserved hosts: a command mixing a reserved and a real URL is judged as before" 0 "WEAK widgets.md § Mixed: greps 1 word" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vresv"

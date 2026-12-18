@@ -129,7 +129,7 @@ class Rechecks(Fixture):
     def test_the_lease_is_the_lease_modules(self):
         # kbengine.lease owns the rules (tests/test_lease.py): this proves Attention hands it the library's
         # numbers. 20d is past the short lease (9d of 90d), and inside the horizon.
-        weak = "curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'"
+        weak = "curl -fsSL https://example.com/a | grep -qF 'Widgets'"
         self.make(section("A", 20, recheck="true") + section("Weak", 20, recheck=weak) + section("Plain", 20))
         a = self.att()
         self.assertEqual([(s.heading, s.lint) for s in a.rechecks.due], [("Weak", ("short-fragment",))])
@@ -169,7 +169,7 @@ class Stale(Fixture):
 
 class Coverage(Fixture):
     """Assertion coverage (#239, ADR-0022): asserted sections over sourced sections."""
-    weak = "curl -fsSL https://docs.widgets.dev/a | grep -qF 'Widgets'"
+    weak = "curl -fsSL https://example.com/a | grep -qF 'Widgets'"
 
     def test_asserted_sections_over_sourced_sections(self):
         # Sourced: A (a passing-kind Recheck), Att (attended), Plain (stamp, no check), Unstamped.
