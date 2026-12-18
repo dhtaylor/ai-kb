@@ -27,6 +27,11 @@ engine release it was last verified against in its own release notes.
   longer swallows the caller's. CONVENTIONS §7 says so and adds that a Recheck must not write outside its
   temporary directory. No Recheck in the registered libraries reads its working directory. No contract
   version changes: what a library must hold is as before (CONVENTIONS §14).
+- `check-secrets --range BASE HEAD` (#277) scans the blobs the commits in `BASE..HEAD` add or modify
+  with the same three passes, `documents/` exemption and `lint-allow` as `--all`, for a per-pull-request
+  guardrail: it catches a secret one commit adds and a later one deletes, and does not rescan what BASE
+  already holds. Exit 0 clean, 1 on a hit, 2 for a revision that is not a commit. `--all` stays the
+  full-history scan. `documents/library-guardrails.yml` is unchanged.
 - `check-secrets` runs each pass once per scan instead of once per file (#278). `secret-entropy` and
   `pii-scan` take `--stdin0`, a NUL-separated list of paths on standard input, and print
   `PATH:LINE:text` for each hit; `check-secrets` uses it for the staged, `--worktree`, `--file` and

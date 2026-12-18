@@ -368,6 +368,13 @@ It runs `check-exec-bits`, `check-secrets`, `check-embedded-facts` and `check-to
 `check-secrets --all`, `check-embedded-facts`, `check-tool-scope`, `check-blast` and
 `tests/run-checks`.
 
+- **`check-secrets` has a mode per question.** No argument scans what is staged; `--worktree` the tree
+  as it is; `--file PATH` one file; `--all` every blob in full history and then the tree; `--range
+  BASE HEAD` the blobs the commits in `BASE..HEAD` add or modify, which is what a pull request adds,
+  including a secret one commit adds and a later one deletes, and not what BASE already holds.
+  Exit 0 clean, 1 on a hit; `--range` also exits 2 for a revision that is not a commit. A pull
+  request job can run `check-secrets --range "$(git merge-base origin/main HEAD)" HEAD`, with the
+  history fetched; `--all` stays the scan to run when the patterns change.
 - **A check or a contract rule changes with a case.** `tests/run-checks [-v]` takes about a minute and
   must stay green. Its fixtures declare the newest contract version, so publishing one means raising
   that line too.
