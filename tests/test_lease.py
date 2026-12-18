@@ -209,6 +209,21 @@ class Lint(Lib):
                           "while the page exists",))
 
 
+class Unjudged(Lib):
+    """#275: a fetching assertion no heuristic can read is reported, and demotes nothing."""
+    PY = "curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
+
+    def test_it_is_listed_and_the_stamp_stays_asserted_on_the_full_horizon(self):
+        self.write("widgets.md", section("Py", 20, recheck=self.PY), section("Plain", 20, recheck="true"))
+        got = self.sweep()
+        self.assertEqual(len(got.unjudged), 1)
+        self.assertTrue(got.unjudged[0].startswith("UNJUDGED widgets.md § Py"))
+        py = self.stamp(got, "Py")
+        self.assertEqual((py.lint, py.asserted, py.lease, py.lease_label), ((), True, 90, "full horizon"))
+        self.assertEqual(tuple(got.coverage), (2, 2))
+        self.assertEqual(got.weak, ())
+
+
 class Sections(Lib):
     def test_a_section_with_two_stamps_one_asserted_counts_once(self):
         self.write("widgets.md",

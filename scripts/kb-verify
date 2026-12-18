@@ -52,6 +52,11 @@ whether or not they are due: a page grepped for a few words (its title or subjec
 (url, fragment) pair backing more than two sections or sections in several files. Each passes
 while the page exists and tests nothing about its own claim. A warning, not a failure.
 
+ASSERTIONS NO HEURISTIC LOOKED AT (issue #275) are reported the same way, as UNJUDGED: a command
+that fetches a page and asserts it some other way than a grep (`python3 -c`, `awk`, `jq`) has no
+fragment for the lint to weigh, so it is neither flagged nor cleared. It demotes nothing: its stamp
+stays asserted, and lease and coverage are as before. The warning is for a reviewer, who has to read it.
+
 A TRIPWIRE (#276, §7, §8) is a Recheck under a CONFLICTED or UNCORROBORATED section. It asserts
 that the dispute, or the single-source state, still stands, so a failure means a person should decide
 whether it is resolved, not that a fact has gone stale. It is not due by age: every pass runs it,
@@ -233,6 +238,13 @@ def main(argv) -> int:
         print(f"\n  Assertions that cannot fail — grep each claim's own supporting sentence (§7) ({len(weak)}):")
         for w in weak:
             print(f"    {w}")
+
+    unjudged = got.unjudged
+    if unjudged:
+        print(f"\n  Assertions no heuristic looked at — they fetch a page but have no grep fragment to judge; "
+              f"read each one (§7) ({len(unjudged)}):")
+        for u in unjudged:
+            print(f"    {u}")
 
     outside = got.outside
     if outside:

@@ -45,6 +45,16 @@ engine release it was last verified against in its own release notes.
   `check-xlinks` and `kb-library`, now expands a leading `~` or `~/` before it compares, so `~/x` and the absolute path name one
   folder, and a `~/` path to somewhere else is still a dependency mismatch. `~user` and a `~` inside a path
   are left as written. `check-kb` never rejected the form, so it applies at every version, with no declaration.
+- `kb-verify` reports a fetching `Recheck:` it cannot judge as unjudged instead of passing it silently (#275).
+  The weak-assertion lint weighs only a command that fetches a URL and ends in a `grep` fragment, so
+  `curl … | python3 -c '…'`, an `awk` or a `jq -e` test was neither flagged nor counted, and read as a clean
+  assertion, including a title-only test as weak as `grep -q Title`. Such a command is now listed under
+  "Assertions no heuristic looked at" with an `UNJUDGED` line naming its section and page, on every run
+  including the dry run. It is a warning of its own, not `WEAK`, and demotes nothing: the stamp stays asserted,
+  on the full horizon and in assertion coverage. `kbengine.lint`'s `Assessment` and `kbengine.lease`'s
+  `Leases` gain `unjudged`. CONVENTIONS §7 and §13 name it. No contract version changes. Not done, and
+  possible follow-up: reading the string literals out of an inline `python3 -c` or `awk` body and applying
+  the short-fragment rule to the longest.
 - `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
   under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
   `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read

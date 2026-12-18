@@ -2,10 +2,11 @@
 and which reach outside the library, as structured findings and as the warnings kb-verify
 prints. Stdlib only.
 
-assess(root, sections)   Assessment(findings, weak, outside) from one run of the lint: findings is
-                         {(file, stamp line): [kind, ...]}, kind one of short-fragment,
-                         reused-fragment, outside; weak and outside are the printed warnings. The
-                         lease (kbengine.lease) reads all three.
+assess(root, sections)   Assessment(findings, weak, outside, unjudged) from one run of the lint: findings
+                         is {(file, stamp line): [kind, ...]}, kind one of short-fragment,
+                         reused-fragment, outside; weak, outside and unjudged are the printed
+                         warnings. The lease (kbengine.lease) reads all four. An unjudged assertion is
+                         no finding: it demotes nothing (#275).
 
 A section is a dict with at least file, heading, line and cmd, as kbengine.lease builds them; the lint reads them and writes nothing. It was a pure move out of the script: its
 judgements are unchanged.
@@ -133,7 +134,8 @@ def _weak(root: pathlib.Path, sections: list) -> list:
     for as long as the page exists, which says nothing about the claim. Static — nothing is
     fetched or run — and a warning, never a failure: a heuristic must not block a sweep.
     Only commands that fetch a URL (run curl, wget, http, xh, or a python urllib, requests or
-    httpx call) and grep it are judged. A URL that is only text in the command, such as a fixture
+    httpx call) and grep it are judged; one that fetches and asserts some other way is reported
+    "unjudged", a warning of its own that demotes nothing (#275). A URL that is only text in the command, such as a fixture
     origin written to a temp library, is not a fetch, and nor is a local query (issue #185).
     A short pattern that binds two runs of text — split by markup, or outside -F by regex —
     tests a relation (a field and its value), not a title, and is not flagged; an
@@ -143,9 +145,17 @@ def _weak(root: pathlib.Path, sections: list) -> list:
         cmd = s["cmd"] or ""
         fetch, frag = FETCHER.search(cmd), grep_fragment(cmd)
         url = fetch and (URL.search(cmd, fetch.end()) or URL.search(cmd))
+        where = f"{s['file'].relative_to(root)} § {s['heading']}"
+        if url and not frag:
+            # A fetch whose result is asserted some other way (python3 -c, awk, jq) is not judged by any
+            # heuristic here. Said, not passed silently (#275): a reviewer has to read it. It is no
+            # finding, so the stamp stays asserted.
+            out.append(([s], "unjudged",
+                        f"UNJUDGED {where}: fetches {url.group(0)[:60]} but has no grep fragment to judge — "
+                        f"nothing here looked at what it asserts, so read it"))
+            continue
         if not (url and frag):
             continue
-        where = f"{s['file'].relative_to(root)} § {s['heading']}"
         words = len(frag.split())
         bound = all(len(runs) > 1 for runs in text_runs(frag, grep_mode(last_grep(s["cmd"])[0])))
         if words <= SHORT_FRAGMENT and not bound:
@@ -183,13 +193,16 @@ class Assessment(NamedTuple):
     findings: dict       # {(file, stamp line): [kind, ...]}
     weak: tuple          # the printed WEAK warnings
     outside: tuple       # the printed OUTSIDE warnings
+    unjudged: tuple      # the printed UNJUDGED warnings: fetching assertions no heuristic looked at (#275)
 
 
 def assess(root: pathlib.Path, sections: list) -> Assessment:
     """The findings and both sets of printed warnings from one run of the lint over `sections`
     (#250): the lease takes all three from it, so the library is linted once."""
-    weak, outside, got = _weak(root, sections), _outside(root, sections), {}
-    for flagged, kind, _ in weak + outside:
+    found, outside, got = _weak(root, sections), _outside(root, sections), {}
+    weak = [f for f in found if f[1] != "unjudged"]
+    for flagged, kind, _ in weak + outside:       # unjudged is no finding: it must not demote a stamp (#275)
         for s in flagged:
             got.setdefault((s["file"], s["line"]), []).append(kind)
-    return Assessment(got, tuple(m for _, _, m in weak), tuple(m for _, _, m in outside))
+    return Assessment(got, tuple(m for _, _, m in weak), tuple(m for _, _, m in outside),
+                      tuple(m for _, k, m in found if k == "unjudged"))
