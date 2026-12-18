@@ -3210,6 +3210,47 @@ mkdir -p "$TMP/kw8/documents"; printf -- '---\ndomain: x\n---\n' > "$TMP/kw8/IND
 case_run "--file stays strict when GIT_DIR/GIT_WORK_TREE point at a library for a non-repo directory (#183)" 1 "SECRET?" -- \
   env GIT_DIR="$TMP/kw4/.git" GIT_WORK_TREE="$TMP/kw8" "$ENGINE/scripts/check-secrets" --file "$TMP/kw8/documents/dump.sql"
 
+
+# #278: secret-entropy and pii-scan take many paths in one process (a NUL-separated list on
+# stdin: no argument-length limit), and check-secrets runs each pass once per scan instead of
+# once per file.
+printf 'a\n%s = %s\n' "pass""word" "$CAPPW" > "$TMP/f-secret2.txt"
+printf '%s\0%s\0%s\0' "$TMP/f-clean.txt" "$TMP/f-secret.txt" "$TMP/f-secret2.txt" > "$TMP/f-list0"
+case_run "secret-entropy --stdin0 scans every listed path and prefixes each hit with it (#278)" 0 "$TMP/f-secret2.txt:2:" -- \
+  "$ENGINE/scripts/secret-entropy" --stdin0 < "$TMP/f-list0"
+case_run "secret-entropy --stdin0 reports the first listed hit too (#278)" 0 "$TMP/f-secret.txt:2:" -- \
+  "$ENGINE/scripts/secret-entropy" --stdin0 < "$TMP/f-list0"
+printf '%s\0%s\0' "$TMP/f-clean.txt" "$TMP/f-pii.txt" > "$TMP/f-list1"
+case_run "pii-scan --stdin0 scans every listed path and prefixes each hit with it (#278)" 0 "$TMP/f-pii.txt:1:mail" -- \
+  "$ENGINE/scripts/pii-scan" --stdin0 < "$TMP/f-list1"
+printf '%s\0%s\0' "$TMP/no-such-file" "$TMP/f-secret.txt" > "$TMP/f-list2"
+case_run "secret-entropy --stdin0 skips an unreadable path and still scans the rest (#278)" 0 "$TMP/f-secret.txt:2:" -- \
+  "$ENGINE/scripts/secret-entropy" --stdin0 < "$TMP/f-list2"
+mkdir -p "$TMP/bt/eng" "$TMP/bt/repo"
+cp "$ENGINE/scripts/check-secrets" "$ENGINE/scripts/secret-patterns.txt" "$ENGINE/scripts/pii-allowlist.txt" "$TMP/bt/eng/"
+for pass in secret-entropy pii-scan; do
+  printf '#!/bin/sh\necho run >> "$BT_LOG"\nexec "%s/scripts/%s" "$@"\n' "$ENGINE" "$pass" > "$TMP/bt/eng/$pass"
+  chmod +x "$TMP/bt/eng/$pass"
+done
+git init -q "$TMP/bt/repo"
+for n in 1 2 3 4 5 6 7 8; do printf 'plain text %s\n' "$n" > "$TMP/bt/repo/clean$n.md"; done
+printf 'x\n%s = %s\n' "pass""word" "$CAPPW" > "$TMP/bt/repo/leak.md"
+printf 'x\nkey = "%s%s"\n' "AKIA" "ABCDEFGHIJKLMNOP" > "$TMP/bt/repo/aws.md"
+printf 'mail jane.doe@corp''mail.io please\n' > "$TMP/bt/repo/pii.md"
+printf 'x\n%s = %s\n' "pass""word" "$CAPPW" > "$TMP/bt/repo/a:12:b.md"
+printf '\xff\xfeh\0i\0' > "$TMP/bt/repo/utf16.md"
+git -C "$TMP/bt/repo" add -A >/dev/null 2>&1
+btrun() { # btrun <mode> -- check-secrets from a stub engine whose entropy and PII passes count their runs
+  rm -f "$TMP/bt/log"; ( cd "$TMP/bt/repo" && BT_LOG="$TMP/bt/log" "$TMP/bt/eng/check-secrets" "$1" ); local rc=$?
+  echo "passes=$(wc -l < "$TMP/bt/log");"; return $rc
+}
+case_run "--worktree runs the entropy and PII passes once for the whole scan, not once per file (#278)" 1 "passes=2;" -- btrun --worktree
+case_run "staged mode runs them once too (#278)" 1 "passes=2;" -- btrun staged
+case_run "the batched scan names each flagged file, whatever its name (#278)" 1 "SECRET? a:12:b.md" -- btrun --worktree
+case_run "the batched scan still flags a pattern hit (#278)" 1 "SECRET? aws.md" -- btrun --worktree
+case_run "the batched scan still flags PII (#278)" 1 "PII? pii.md" -- btrun --worktree
+case_run "the batched scan still reports UTF-16 as UNSCANNED and scans the rest (#278)" 1 "UNSCANNED utf16.md" -- btrun --worktree
+case_run "the batched scan reports 5 findings, no more (#278)" 1 "5 finding(s)" -- btrun --worktree
 # ------------------------------------------------------------ grade-routing ----
 # The agent tier of the routing check, graded from a subagent transcript's tool calls. The
 # transcripts are SYNTHETIC: assistant records whose message.content holds tool_use blocks,
