@@ -3452,6 +3452,55 @@ case_run "--all still reports the path without a space (#284)" 1 "SECRET? plain.
   sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
 case_run "--all reports exactly the five blobs (#284)" 1 "5 finding(s)" -- \
   sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+# #287: queue_blobs reads history blobs through one long-lived `git cat-file --batch-check` and one
+# `--batch` per scan, not two git processes per object. These pin what the rewrite could break
+# (binary blobs, a missing final newline, objects that are not blobs, odd paths) and count the
+# git processes the way #278 counted pass runs.
+bb="$TMP/bb287"; mkdir -p "$bb/sub"; git init -q "$bb"
+# a binary blob: NULs, a secret-shaped line, and no trailing newline; grep -I treats it as binary
+printf 'bin\0head\nx\n%s = %s\0tail' "pass""word" "$CAPPW" > "$bb/binary.dat"
+# a text blob whose last line holds the secret and has no trailing newline
+printf 'x\n%s = %s' "pass""word" "$CAPPW" > "$bb/nonl.txt"
+printf 'x\n%s = %s\n' "pass""word" "$CAPPW" > "$bb/sub/with space: colon.txt"
+: > "$bb/empty.txt"
+# UTF-16 (a byte-order mark, NULs, no trailing newline)
+printf '\xff\xfeh\0i\0' > "$bb/utf16.txt"
+git -C "$bb" add -A >/dev/null 2>&1
+# a commit message and an annotated tag message that hold a secret: a commit and a tag object are
+# not blobs and must never be scanned
+git -C "$bb" -c user.email=t@t -c user.name=t commit -qm "$(printf 'msg\n%s = %s' "pass""word" "$CAPPW")" >/dev/null 2>&1
+git -C "$bb" -c user.email=t@t -c user.name=t tag -a v1 -m "$(printf 'tag\n%s = %s' "pass""word" "$CAPPW")" >/dev/null 2>&1
+bbrun() { ( cd "$bb" && "$ENGINE/scripts/check-secrets" "$@" ); }
+case_run "--all catches a secret on the last line of a blob with no trailing newline (#287)" 1 "SECRET? nonl.txt (history " -- bbrun --all
+case_run "--all names a path with a space and a colon (#287)" 1 "SECRET? sub/with space: colon.txt (history " -- bbrun --all
+case_run "--all still reports UTF-16 blob as UNSCANNED (#287)" 1 "UNSCANNED utf16.txt (history " -- bbrun --all
+case_run "--all handles a binary blob with NULs and no trailing newline as before: not flagged (#287)" 0 "" -- \
+  sh -c "cd '$bb' && ! '$ENGINE/scripts/check-secrets' --all | grep -q binary.dat"
+case_run "--all reports exactly three findings over the fixture (#287)" 1 "3 finding(s)" -- bbrun --all
+# every blob is handed to the passes, and nothing else: a stub entropy pass counts the paths it is given
+mkdir -p "$TMP/bb287eng"
+cp "$ENGINE/scripts/check-secrets" "$ENGINE/scripts/secret-patterns.txt" "$ENGINE/scripts/pii-allowlist.txt" "$ENGINE/scripts/pii-scan" "$TMP/bb287eng/"
+printf '#!/bin/sh\ntr -cd "\\000" | wc -c >> "$BT_LOG"\n' > "$TMP/bb287eng/secret-entropy"; chmod +x "$TMP/bb287eng/secret-entropy"
+bb_empty=$(cd "$bb" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t git commit-tree -m base "$(git hash-object -t tree -w /dev/null)")
+bb_blobs=$(cd "$bb" && git rev-list --objects "$bb_empty"..HEAD | cut -d' ' -f1 | git cat-file --batch-check | grep -c ' blob ')
+bbcount() { rm -f "$TMP/bb287log"; ( cd "$bb" && BT_LOG="$TMP/bb287log" "$TMP/bb287eng/check-secrets" --range "$bb_empty" HEAD >/dev/null ); echo "paths=$(cat "$TMP/bb287log");"; }
+case_run "--range hands the passes every blob but the UTF-16 one, and no tree, commit or tag (#287)" 0 "paths=$((bb_blobs-1));" -- bbcount
+case_run "--range reports the same three findings (#287)" 1 "3 finding(s)" -- \
+  sh -c "cd '$bb' && '$ENGINE/scripts/check-secrets' --range '$bb_empty' HEAD"
+# the number of `git cat-file` processes does not grow with the number of blobs
+mkdir -p "$TMP/cf287/bin"
+printf '#!/bin/sh\n[ "$1" != cat-file ] || echo x >> "$CF_LOG"\nexec "%s" "$@"\n' "$(command -v git)" > "$TMP/cf287/bin/git"
+chmod +x "$TMP/cf287/bin/git"
+cfcount() { # cfcount <blobs> -- prints cat-file=<number of git cat-file processes one --all scan starts>;
+  local r="$TMP/cf287/r$1" n; rm -rf "$r"; git init -q "$r"
+  for ((n=1; n<=$1; n++)); do printf 'plain text %s\n' "$n" > "$r/f$n.txt"; done
+  git -C "$r" add -A >/dev/null 2>&1; git -C "$r" -c user.email=t@t -c user.name=t commit -qm c >/dev/null 2>&1
+  rm -f "$TMP/cf287/log"; ( cd "$r" && PATH="$TMP/cf287/bin:$PATH" CF_LOG="$TMP/cf287/log" "$ENGINE/scripts/check-secrets" --all >/dev/null )
+  echo "cat-file=$([ -f "$TMP/cf287/log" ] && wc -l < "$TMP/cf287/log" || echo 0);"
+}
+cf_few=$(cfcount 4); cf_many=$(cfcount 40)
+case_run "--all starts the same, small number of git cat-file processes for 4 blobs as for 40 (#287)" 0 "" -- \
+  sh -c "[ '$cf_few' = '$cf_many' ] && case '$cf_few' in 'cat-file=1;'|'cat-file=2;') true ;; *) false ;; esac"
 # ------------------------------------------------------------ grade-routing ----
 # The agent tier of the routing check, graded from a subagent transcript's tool calls. The
 # transcripts are SYNTHETIC: assistant records whose message.content holds tool_use blocks,
