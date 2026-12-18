@@ -104,9 +104,10 @@ class Unjudged(Findings):
 
 class Inline(Findings):
     """#289: a fetch with no grep fragment, asserted by an inline `python3 -c` or `awk` body, is judged by the
-    string literals in that body. Asymmetric on purpose: the longest literal being short is WEAK
-    short-fragment (and demotes); anything else, a long literal or none readable, stays UNJUDGED. The lint
-    here can only demote, never approve."""
+    string literals in that body. Asymmetric on purpose: a body with EXACTLY ONE literal, and that short, is
+    WEAK short-fragment (and demotes); anything else (two or more literals, none readable, one long one) stays
+    UNJUDGED. Several literals usually mean a structured or multi-part assertion. The lint here can only
+    demote, never approve."""
     assess = Unjudged.assess
     FETCH = "curl -fsSL https://example.com/a | "
     ISSUE = FETCH + "python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'"
@@ -137,11 +138,30 @@ class Inline(Findings):
     def test_a_full_sentence_literal_stays_unjudged(self):
         self.unjudged(self.SENTENCE)
 
-    def test_a_long_message_beside_a_short_tested_literal_stays_unjudged(self):
-        # THE ACCEPTED LIMIT: the longest literal may be a message, not the asserted text, so a long literal
-        # never clears a check; here it keeps a weak check UNJUDGED rather than WEAK. Demote-only.
+    def test_a_message_beside_a_short_tested_literal_stays_unjudged(self):
+        # THE ACCEPTED LIMIT: a weak check padded with another string (a print message, a mode) has two
+        # literals and stays UNJUDGED rather than WEAK, whether the message is long or short. Demote-only.
+        self.unjudged(self.FETCH + "python3 -c 'import sys; ok = \"Title\" in sys.stdin.read(); "
+                      "print(\"no title\"); sys.exit(0 if ok else 1)'")
         self.unjudged(self.FETCH + "python3 -c 'import sys; ok = \"Title\" in sys.stdin.read(); "
                       "print(\"the page no longer carries the title we asserted\"); sys.exit(0 if ok else 1)'")
+
+    def test_several_short_literals_together_are_not_a_title_check(self):
+        self.unjudged(self.FETCH + "python3 -c 'import sys; t = sys.stdin.read(); "
+                      "sys.exit(0 if all(s in t for s in [\"required field\", \"Title\", \"work item type\"]) else 1)'")
+
+    def test_an_exact_structured_check_is_not_weak(self):
+        self.unjudged("curl -fsSL https://example.com/a.json | python3 -c 'import json, sys; d = json.load(sys.stdin); "
+                      "sys.exit(d[\"version\"] != \"2.8\")'")
+
+    def test_awk_regex_plus_a_string_literal_stays_unjudged(self):
+        self.unjudged(self.FETCH + "awk '/Title/ {f=1} END {print \"x\"; exit !f}'")
+
+    def test_a_demoted_single_literal_and_an_asserted_multi_literal_in_one_library(self):
+        self.write("widgets.md", section("One", self.ISSUE),
+                   section("Two", self.FETCH + "python3 -c 'import sys; t = sys.stdin.read(); "
+                           "sys.exit(0 if \"A\" in t and \"B\" in t else 1)'"))
+        self.assertEqual(self.findings(), {"One": ["short-fragment"], "Two": []})
 
     def test_awk_with_a_short_regex_literal_is_weak(self):
         self.weak(self.FETCH + "awk '/Title/ {f=1} END {exit !f}'")

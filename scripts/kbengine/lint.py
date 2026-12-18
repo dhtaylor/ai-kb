@@ -203,8 +203,8 @@ def _weak(root: pathlib.Path, sections: list) -> list:
     origin written to a temp library, is not a fetch, and nor is a local query (issue #185), and nor is
     a command whose every URL is under .invalid, .test or .example, which cannot
     resolve: a stubbed network call in an offline test of a script (#288).
-    An inline `python3 -c` or `awk` body is judged by its string literals (#289): the longest of at most
-    SHORT_FRAGMENT words is WEAK as a short grep is; a longer one, or none, stays "unjudged".
+    An inline `python3 -c` or `awk` body is judged by its string literals (#289): exactly one literal of at most
+    SHORT_FRAGMENT words is WEAK as a short grep is; two or more, none, or a longer one stays "unjudged".
     A short pattern that binds two runs of text — split by markup, or outside -F by regex —
     tests a relation (a field and its value), not a title, and is not flagged; an
     alternation is as weak as its weakest branch (issue #65)."""
@@ -217,16 +217,17 @@ def _weak(root: pathlib.Path, sections: list) -> list:
             continue                # every URL is under a TLD that cannot resolve: nothing is contacted, so nothing is judged (#288)
         where = f"{s['file'].relative_to(root)} § {s['heading']}"
         if url and not frag:
-            # An inline python3 -c / awk body is read for its string literals (#289): when the longest is
-            # short, the check is as weak as a short grep and is reported WEAK, demoting. Asymmetric on
-            # purpose: the longest literal may be a message, not the asserted text, so a long literal (or
-            # none readable) clears nothing and falls through to UNJUDGED. Only ever demotes.
+            # An inline python3 -c / awk body is read for its string literals (#289): when it holds exactly one
+            # and that is short, the check is as weak as a short grep and is reported WEAK, demoting. Asymmetric
+            # on purpose: several literals usually mean a structured or multi-part assertion, and one may be a
+            # message rather than the asserted text, so two or more, none, or one long one clear nothing and
+            # fall through to UNJUDGED (a weak check padded with other strings stays UNJUDGED: the accepted
+            # limit). Only ever demotes.
             lits = inline_literals(cmd)
-            longest = max(lits, key=lambda l: len(l.split())) if lits else None
-            if lits and len(longest.split()) <= SHORT_FRAGMENT:
-                n = len(longest.split())
+            if len(lits) == 1 and len(lits[0].split()) <= SHORT_FRAGMENT:
+                only, n = lits[0], len(lits[0].split())
                 out.append(([s], "short-fragment",
-                            f"WEAK {where}: asserts {n} word{'s' if n != 1 else ''} ('{longest[:60]}', the longest string in an "
+                            f"WEAK {where}: asserts {n} word{'s' if n != 1 else ''} ('{only[:60]}', the only string in an "
                             f"inline python3 -c / awk body) — a title or identifier passes while the page exists"))
                 continue
             # A fetch whose result is asserted some other way (python3 -c, awk, jq) is not judged by any

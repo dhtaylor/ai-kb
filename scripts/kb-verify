@@ -57,8 +57,9 @@ that fetches a page and asserts it some other way than a grep (`python3 -c`, `aw
 fragment for the lint to weigh, so it is neither flagged nor cleared. It demotes nothing: its stamp
 stays asserted, and lease and coverage are as before. The warning is for a reviewer, who has to read it.
 An inline `python3 -c` or `awk` body is the exception (#289): its quoted string literals are read, and
-when the longest is as short as a weak grep fragment (SHORT_FRAGMENT words) it is WEAK and demotes. A longer
-literal, or none readable, stays UNJUDGED: the longest literal may be a message, so a long one clears nothing.
+when it holds exactly one and that is as short as a weak grep fragment (SHORT_FRAGMENT words) it is WEAK and
+demotes. Two or more literals (usually a structured or multi-part assertion), none, or one long one stay UNJUDGED:
+a literal may be a message, so the lint only demotes.
 
 A TRIPWIRE (#276, §7, §8) is a Recheck under a CONFLICTED or UNCORROBORATED section. It asserts
 that the dispute, or the single-source state, still stands, so a failure means a person should decide
