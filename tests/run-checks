@@ -3303,6 +3303,28 @@ case_run "a user:pass@host credential is still flagged (#184)" 1 "SECRET?" -- \
 printf 'steps:\n- task: UsePythonVersion@%s %s%s\n' "0" "Xk9mP2vL8qR4" "zT7wN3pQ5s" > "$ado/trailing.yml"
 case_run "a task line carrying anything after the reference is still scanned (#184)" 1 "SECRET?" -- \
   "$ENGINE/scripts/check-secrets" --file "$ado/trailing.yml"
+
+# #284: --all reads a history blob's path up to the end of the line, so a path with a space is
+# scanned and reported under its own name (it was skipped: only two-field lines were kept).
+sp="$TMP/sp284"; mkdir -p "$sp"; git init -q "$sp"
+for n in "my notes.txt" "two  spaces.txt" " lead.txt" "trail.txt " "plain.txt"; do
+  printf 'x %s\n%s = %s\n' "$n" "pass""word" "$CAPPW" > "$sp/$n"
+done
+git -C "$sp" add -A >/dev/null 2>&1; git -C "$sp" -c user.email=t@t -c user.name=t commit -qm add >/dev/null 2>&1
+git -C "$sp" rm -q -- "my notes.txt" "two  spaces.txt" " lead.txt" "trail.txt " plain.txt
+git -C "$sp" -c user.email=t@t -c user.name=t commit -qm remove >/dev/null 2>&1
+case_run "--all scans a history blob whose path has a space (#284)" 1 "SECRET? my notes.txt (history " -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--all scans a path with two consecutive spaces (#284)" 1 "SECRET? two  spaces.txt (history " -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--all scans a path with a leading space (#284)" 1 "SECRET?  lead.txt (history " -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--all scans a path with a trailing space (#284)" 1 "SECRET? trail.txt  (history " -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--all still reports the path without a space (#284)" 1 "SECRET? plain.txt (history " -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--all reports exactly the five blobs (#284)" 1 "5 finding(s)" -- \
+  sh -c "cd '$sp' && '$ENGINE/scripts/check-secrets' --all"
 # ------------------------------------------------------------ grade-routing ----
 # The agent tier of the routing check, graded from a subagent transcript's tool calls. The
 # transcripts are SYNTHETIC: assistant records whose message.content holds tool_use blocks,
