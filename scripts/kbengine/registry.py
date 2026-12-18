@@ -11,6 +11,9 @@ read_only_paths()  {resolved path} of every read-only library. Raises like entri
 refusal(tool, e)   the one wording for a writer that refuses a read-only library.
 declared_name(lib) the `domain:` a library's root INDEX.md declares, if it can be a registered name.
 state_of(name, p)  the state of one registered library.
+resolve(arg)       the path a command's `<library name or path>` argument means (#270): the path of
+                   the registered library named arg, else arg as a path. ValueError if arg names a
+                   registered library and also an existing path that is a different directory.
 """
 import pathlib, re, subprocess
 
@@ -90,6 +93,27 @@ def read_only(path) -> dict:
         return next((e for e in entries() if e["read_only"] and e["path"].resolve() == here), None)
     except (RuntimeError, OSError):
         return None
+
+
+def resolve(arg) -> pathlib.Path:
+    """The path a `<library name or path>` argument means (#270). A registered library's name wins;
+    anything else is a path, as given. A name that is also an existing path, not the registered
+    library, is ambiguous: ValueError names both, and the caller says which by writing `./name`.
+    An unreadable registry reads as no names, as read_only does."""
+    arg = str(arg)
+    if not NAME.fullmatch(arg):
+        return pathlib.Path(arg)
+    try:
+        hit = next((e["path"] for e in entries() if e["name"] == arg), None)
+    except RuntimeError:
+        hit = None
+    if hit is None:
+        return pathlib.Path(arg)
+    path = pathlib.Path(arg)
+    if path.exists() and path.resolve() != hit.resolve():
+        raise ValueError(f"'{arg}' is both the registered library {arg} ({hit}) and the path "
+                         f"{path.resolve()}: write ./{arg} for the path, or {hit} for the library")
+    return hit
 
 
 def refusal(tool: str, e: dict) -> str:

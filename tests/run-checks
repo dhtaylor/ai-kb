@@ -1093,6 +1093,28 @@ printf 'Recheck: [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vsubdir/sub" >> "$TMP/vsubdi
 case_run "KB_FACT_DIR is the directory of the file that holds the Recheck (#274)" 0 "PASS sub/inner.md § Limits" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vsubdir" --all --yes
 
+# #270: a command that takes a library accepts a registered name as well as a path, resolved by one
+# helper (kbengine.registry.resolve). A name that is also a different path in the cwd is refused.
+RNHOME="$TMP/rnhome"; mkdir -p "$RNHOME/.config/ai-kb" "$TMP/ncwd"
+build_clean "$TMP/nlibs/vn"
+git config --file "$RNHOME/.config/ai-kb/libraries" library.vn.path "$TMP/nlibs/vn"
+byname() { local d="$1"; shift; (cd "$d" && HOME="$RNHOME" "$@"); }
+case_run "check-kb accepts a registered library's name (#270)" 0 "clean" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-kb" vn
+case_run "check-golden accepts a registered library's name (#270)" 0 "clean" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" vn
+case_run "kb-prepare accepts a registered library's name (#270)" 2 "is not a git repository with a commit" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/kb-prepare" distill vn
+mkdir -p "$TMP/ncwd/vn"; printf -- '---\nname: x\n---\n' > "$TMP/ncwd/vn/INDEX.md"
+case_run "check-kb refuses a name that is also a different path, naming both (#270)" 2 "$TMP/ncwd/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-kb" vn
+case_run "check-golden refuses a name that is also a different path (#270)" 2 "$TMP/nlibs/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" vn
+case_run "kb-prepare refuses a name that is also a different path (#270)" 2 "$TMP/nlibs/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/kb-prepare" distill vn
+case_run "a path with ./ is the path, not the name (#270)" 1 "" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" ./vn
+
 # Rechecks that cannot fail (issues #34, #41): a doc-review assertion that greps a page for its
 # own title, or one sentence reused across many sections, passes while the page exists. Found
 # statically, on every run, with nothing fetched or executed; reported, never a failure.

@@ -310,7 +310,7 @@ That means:
 | `kb-watch` | `kb-watch <allowlist.json>` | 0 / 1 / 2 |
 | `check-xlinks` | `check-xlinks --installed` | 0 / 1 / 2 |
 | `check-secrets` | `check-secrets --redact < in > out`, a filter: 0 nothing redacted, 1 redacted (output safe), 2 could not scan (no output) | 0 / 1 / 2 |
-| `kb-prepare` | `kb-prepare distill\|audit <library>`: a capped, read-only model run, only when due (ADR-0017) | 0 nothing to decide / 1 packet waiting / 2 |
+| `kb-prepare` | `kb-prepare distill\|audit <library name or path>`: a capped, read-only model run, only when due (ADR-0017) | 0 nothing to decide / 1 packet waiting / 2 |
 | `kb-apply` | `kb-apply list` | 0 none waiting / 1 waiting / 2 |
 | `kb-report` | `kb-report`: the weekly decisions report, outside every library (ADR-0017) | 0 nothing to decide / 1 decisions / 2 |
 | `kb-schedule` | `kb-schedule run`: the weekly job itself; logs exit codes only | 0 ran (findings included) / 2 a step could not run |

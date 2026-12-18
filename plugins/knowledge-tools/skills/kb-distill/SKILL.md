@@ -185,7 +185,7 @@ Present, before committing:
 
 Then run the engine's `scripts/check-kb <library-path>`, `scripts/check-golden <library-path>` and
 `scripts/check-transient <library-path>`, and report each result and its limits. The argument is the
-library's path, not its name: `check-kb` given a bare name finds no files. `check-golden` is run here,
+library's path. `check-kb` and `check-golden` also take its registered name, resolved before a path of the same name; `check-transient` takes a path only. `check-golden` is run here,
 before review, because `check-kb` leaves golden-set integrity to it: a case whose excerpt your
 section no longer contains would otherwise block the commit after the human has approved. A
 `check-transient` hit in a section you wrote is yours to rewrite before review. A hit you did not

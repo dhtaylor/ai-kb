@@ -6,6 +6,11 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `kb-prepare`, `check-kb` and `check-golden` take a registered library's name as well as its path
+  (#270). One helper, `kbengine.registry.resolve`, tries the registry first and falls back to a path.
+  A name that is also a different directory in the current one is refused, naming both: write `./name`
+  for the path. `kb-prepare`'s usage reads `<library name or path>`, and the `kb-distill`,
+  `kb-organize-domain` and `kb-update-domain` skills no longer say a bare name finds no files.
 - `kb-verify --apply` never restamps a `CONFLICTED` section, and lists the ones it skipped in its
   summary. A passing `Recheck:` under a disputed section was restamped like any other, manufacturing a
   stamp CONVENTIONS §7 says certifies nothing. The Recheck still runs and is reported. `kbengine.lease`'s

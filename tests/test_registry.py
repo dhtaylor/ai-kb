@@ -101,5 +101,41 @@ class ReadOnly(Registry):
         self.assertTrue(registry.refusal("t", e).endswith("kb-library add /x/pub"))
 
 
+class Resolve(Registry):
+    def setUp(self):
+        super().setUp()
+        here = self.home / "cwd"
+        here.mkdir()
+        old = os.getcwd()
+        os.chdir(here)
+        self.addCleanup(os.chdir, old)
+        self.here = here.resolve()
+        self.lib = make_library(self.home / "libs" / "mylib", "mylib")
+        self.register("mylib", self.lib)
+
+    def test_a_registered_name_resolves_to_its_path_from_any_directory(self):
+        self.assertEqual(registry.resolve("mylib"), self.lib)
+
+    def test_anything_else_is_a_path_as_given(self):
+        self.assertEqual(registry.resolve("nothing"), pathlib.Path("nothing"))
+        self.assertEqual(registry.resolve("libs/mylib"), pathlib.Path("libs/mylib"))
+        self.assertEqual(registry.resolve(str(self.lib)), self.lib)
+
+    def test_a_name_that_is_also_a_different_path_is_refused_naming_both(self):
+        make_library(self.here / "mylib", "mylib")
+        with self.assertRaises(ValueError) as e:
+            registry.resolve("mylib")
+        self.assertIn(str(self.lib), str(e.exception))
+        self.assertIn(str(self.here / "mylib"), str(e.exception))
+
+    def test_a_name_that_is_also_the_same_path_is_not_ambiguous(self):
+        os.chdir(self.lib.parent)
+        self.assertEqual(registry.resolve("mylib"), self.lib)
+
+    def test_an_unreadable_registry_leaves_the_argument_a_path(self):
+        self.reg.write_text("[library\n")
+        self.assertEqual(registry.resolve("mylib"), pathlib.Path("mylib"))
+
+
 if __name__ == "__main__":
     unittest.main()

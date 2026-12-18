@@ -19,13 +19,13 @@ correctly and passes here. That is the answer-grounding eval's job, which runs a
 agent and greps its answer. This check is the fire alarm's wiring; it is not the
 fire alarm.
 
-Usage: check-golden <library-root>
+Usage: check-golden <library name or path>
 Exit 0 clean, 1 on any defect.
 """
 import pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # found beside it; run-checks case #111 loads this script bare
-from kbengine import factfiles, golden
+from kbengine import factfiles, golden, registry
 
 parse = golden.parse    # kept for run-checks case #111, which loads this script bare and calls parse
 
@@ -92,6 +92,11 @@ def main(root: pathlib.Path) -> int:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("usage: check-golden <library-root>", file=sys.stderr)
+        print("usage: check-golden <library name or path>", file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(pathlib.Path(sys.argv[1])))
+    try:
+        target = registry.resolve(sys.argv[1])
+    except ValueError as e:
+        print(f"check-golden: {e}", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(main(target))

@@ -35,7 +35,7 @@ retrieval agent its answer key) and documents/ (evidence, already excluded).
 Elsewhere (§13): scope values (check-scope), [[library:slug]] (check-xlinks),
 golden-set integrity (check-golden), secrets, exec bits, embedded facts.
 
-Usage: check-kb <knowledge-root>
+Usage: check-kb <knowledge-root>   a registered library's name, or a path
 
 The root is REQUIRED. This checks a domain library; the engine repository holds
 no knowledge content, so there is no sensible default and a silent one would
@@ -45,7 +45,7 @@ Exit 0 clean, 1 on any defect.
 import pathlib, re, subprocess, sys
 from collections import Counter
 
-from kbengine import clock, contract, factfiles, library, queue
+from kbengine import clock, contract, factfiles, library, queue, registry
 
 # §5: reached by relative path, never a [[slug]] target, so exempt from the
 # filename-uniqueness and name-matches-filename rules.
@@ -315,4 +315,9 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__.strip().split("\n\n")[-2], file=sys.stderr)
         sys.exit(2)
-    sys.exit(clock.guard(main, pathlib.Path(sys.argv[1])))
+    try:
+        target = registry.resolve(sys.argv[1])
+    except ValueError as e:
+        print(f"check-kb: {e}", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(clock.guard(main, target))

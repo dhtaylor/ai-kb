@@ -20,7 +20,7 @@ change nothing:
 kb-audit's first step runs the mechanical checks, which the model cannot do without a shell, so
 this runs them and gives the model their results.
 
-Usage: kb-prepare distill|audit <library> [--out DIR] [--budget-usd N] [--claude PATH] [--force]
+Usage: kb-prepare distill|audit <library name or path> [--out DIR] [--budget-usd N] [--claude PATH] [--force]
   --out DIR       where packets go (default: kb-apply's packets directory); refused inside the library
   --budget-usd N  the model run's dollar cap (default 1.00)
   --claude PATH   the claude binary (default: $KB_CLAUDE, then PATH)
@@ -29,7 +29,7 @@ due, or the run proposed nothing), 1 a packet is waiting for a decision, 2 could
 """
 import datetime, importlib.machinery, importlib.util, json, os, pathlib, re, subprocess, sys
 
-from kbengine import attention, clock, env, library, queue
+from kbengine import attention, clock, env, library, queue, registry
 from kbengine.attention import Failed
 
 ENGINE = pathlib.Path(__file__).resolve().parent.parent
@@ -96,7 +96,11 @@ def main(argv) -> int:
     if len(args) != 2 or args[0] not in SKILLS:
         print(__doc__.strip().split("\n\n")[-1], file=sys.stderr)
         return 2
-    skill, lib = args[0], pathlib.Path(args[1]).resolve()
+    skill = args[0]
+    try:
+        lib = registry.resolve(args[1]).resolve()
+    except ValueError as e:
+        return fail(str(e))
     if not (lib / "INDEX.md").is_file():
         return fail(f"{lib} has no INDEX.md: not a library")
     kl, ro = queue.read_only_entry(lib)
