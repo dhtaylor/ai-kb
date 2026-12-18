@@ -26,7 +26,8 @@ also passes each through queue.stored, since the queue escapes, truncates and de
                        UNCORROBORATED sections, whose Recheck: does not check their claim (see below).
     Leases.tripwires   the tripwires (below), oldest first: kb-verify runs them on every pass.
     Leases.coverage    Coverage(asserted, sourced): see below.
-    Leases.weak        the WEAK warnings kb-verify prints; outside: the OUTSIDE ones.
+    Leases.weak        the WEAK warnings kb-verify prints; outside: the OUTSIDE ones; unjudged: the UNJUDGED
+                       ones, fetching assertions the lint has no heuristic for (#275), which demote nothing.
 
     Stamp              file, heading, line (0-based, of the Verified: line), date, by, method, cmd (the
                        Recheck: command or None), attended, lint (the lint's finding kinds, a tuple),
@@ -120,6 +121,7 @@ class Leases:
     coverage: Coverage
     weak: tuple
     outside: tuple
+    unjudged: tuple
 
 
 def stamp_text(date, by, method) -> str:
@@ -231,4 +233,4 @@ def sweep(tree, *, horizon=None, unasserted_ttl=None) -> Leases:
                   tuple(s for s in rechecks if s.due and not s.tripwire),
                   tuple(s for s in stamps if s.due and (not s.cmd or (s.tripwire and s.uncorroborated))),
                   tuple(s for s in rechecks if s.tripwire),
-                  Coverage(hit, sourced), found.weak, found.outside)
+                  Coverage(hit, sourced), found.weak, found.outside, found.unjudged)

@@ -1317,6 +1317,30 @@ done
 case_run "weak recheck: a warning, never a failure" 0 "" -- "$ENGINE/scripts/kb-verify" "$TMP/vweak"
 case_run "weak recheck: the fixture library is otherwise clean" 0 "clean" -- "$ENGINE/scripts/check-kb" "$TMP/vweak"
 
+# #275: a fetch whose result is asserted some way the lint has no heuristic for (python3 -c, awk, jq) used to
+# pass silently, which read as a clean assertion. It is now reported as UNJUDGED, a warning of its own that
+# demotes nothing: the stamp stays asserted, on the full horizon, and in assertion coverage.
+build_clean "$TMP/vunj" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
+printf "Recheck: curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
+case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://example.com/a" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vunj"
+case_run "unjudged: ...under its own heading, apart from the weak ones" 0 "Assertions no heuristic looked at" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vunj"
+case_run "unjudged: ...and it is not called WEAK" 1 "" -- bash -c '"$1" "$2" | grep -q "WEAK"' _ "$ENGINE/scripts/kb-verify" "$TMP/vunj"
+case_run "unjudged: it demotes nothing: the stamp is asserted, on the full horizon" 0 "1 with a Recheck assertion, 0 due to run" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vunj"
+case_run "unjudged: ...and stays in assertion coverage" 0 "assertion coverage 1 of 1 sourced section" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/vunj" --nudge
+case_run "unjudged: ...and check-kb finds nothing wrong with it" 0 "clean" -- "$ENGINE/scripts/check-kb" "$TMP/vunj"
+build_clean "$TMP/vnotunj"
+printf "Recheck: python3 -c 'import sys; sys.exit(0)'\n" >> "$TMP/vnotunj/widgets.md"
+case_run "unjudged: control: a local assertion that fetches nothing is not reported" 1 "" -- \
+  bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vnotunj"
+build_clean "$TMP/vjudged"
+printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
+case_run "unjudged: control: a fetch with a grep fragment is judged, not reported" 1 "" -- \
+  bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vjudged"
+
 # Issue #60: an assertion runs from its fact file's directory, and a library may be registered
 # anywhere (ADR-0014), so `../../scripts` reaches the engine only in the default layout. kb-verify
 # exports the engine it belongs to as KB_ENGINE_ROOT, and flags a Recheck that climbs out of its
