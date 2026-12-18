@@ -534,6 +534,12 @@ Verified: 2026-09-19 · by: agent · method: query
   warning of its own, not `WEAK`, and it demotes nothing: the stamp stays asserted, and the lease
   and assertion coverage are as they were.
 
+  The one exception is an inline `python3 -c` or `awk` body: `kb-verify` reads its quoted string
+  literals, and when the longest is as short as a weak `grep` fragment (≤4 words) the assertion is `WEAK`
+  and demotes exactly as a short `grep` does. A longer literal, or none it can read, leaves it unjudged: the
+  longest literal may be a message rather than the text asserted, so the lint only ever demotes here and never
+  clears a check.
+
   Two rules make this safe to run. **A failing assertion is reported, never applied** — a verifier
   that rewrites a fact it has just contradicted destroys the evidence that something changed; a human
   decides between a stale fact, a wrong assertion and a real contradiction (§8). And **the commands
@@ -891,7 +897,7 @@ to-build, is in [0004-scope-attribute](documents/decisions/0004-scope-attribute.
 | routing check | golden-set questions actually route to `expected_file`. Deterministic tier: the file exists, holds the excerpt and is reachable from the root `INDEX.md` through the routers. Agent tier: an agent's tool calls Read the expected file, read content from no library the case does not need, read nothing outside the registered libraries but this contract, and never touch the golden set or an eval folder. The agent tier is sampled and started by a person, never per commit ([ADR-0013](documents/decisions/0013-steady-state-surfaced-not-scheduled.md)) | **built** — `check-golden` (every commit) and `grade-routing` (graded from a subagent's tool calls, not its self-report) |
 | answer-grounding eval | the agent's answer contains `expected_excerpt` or an `alt_excerpt` AND the expected file is among those it cited (a cited path is resolved to a file, not string-matched); quote characters and trailing punctuation are normalised, wording is not; grep-verified | **built** — `grade-eval` |
 | re-check assertions | a stale section's `Recheck:` still exits 0; failures reported, never applied | **built** — `kb-verify` |
-| assertions that cannot fail | a fetched fragment of ≤4 words, or one (url, fragment) backing >2 sections or several files; reported every run, never a failure. A fetch asserted with no `grep` fragment is reported as unjudged, and demotes nothing (§7) | **built** — `kb-verify` |
+| assertions that cannot fail | a fetched fragment of ≤4 words, or one (url, fragment) backing >2 sections or several files; reported every run, never a failure. A fetch asserted with no `grep` fragment is reported as unjudged and demotes nothing, unless it is an inline `python3 -c` / `awk` body whose longest string literal is ≤4 words, which is flagged like a short fragment (§7) | **built** — `kb-verify` |
 | ownership resolution | who a finding belongs to, by CODEOWNERS' last-match-wins rule | **built** — `kb-owner` |
 | high-blast gate | a diff that deletes a knowledge file, drops a `status: CONFLICTED` or `status: UNCORROBORATED` marker, or promotes a fact's scope toward `general` is flagged, for CI to hold until an owner labels it; detection only | **built** — `check-blast` |
 | tool-scope declaration | each agent, skill and command declares a tool tier and is consistent with it; proves the declaration, not that a skill cannot use an undeclared tool | **built** — `check-tool-scope` |

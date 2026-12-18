@@ -1321,7 +1321,7 @@ case_run "weak recheck: the fixture library is otherwise clean" 0 "clean" -- "$E
 # pass silently, which read as a clean assertion. It is now reported as UNJUDGED, a warning of its own that
 # demotes nothing: the stamp stays asserted, on the full horizon, and in assertion coverage.
 build_clean "$TMP/vunj" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
-printf "Recheck: curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
+printf "Recheck: curl -fsSL https://example.com/a | python3 -c 'import sys; sys.exit(0 if \"Each gadget weighs two hundred grams\" in sys.stdin.read() else 1)'\n" >> "$TMP/vunj/widgets.md"
 case_run "unjudged: a fetching assertion with no grep fragment is reported, naming the page" 0 "UNJUDGED widgets.md § Limits: fetches https://example.com/a" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vunj"
 case_run "unjudged: ...under its own heading, apart from the weak ones" 0 "Assertions no heuristic looked at" -- \
@@ -1340,6 +1340,42 @@ build_clean "$TMP/vjudged"
 printf "Recheck: curl -fsSL https://example.com/a | grep -qF 'Each gadget weighs two hundred grams'\n" >> "$TMP/vjudged/widgets.md"
 case_run "unjudged: control: a fetch with a grep fragment is judged, not reported" 1 "" -- \
   bash -c '"$1" "$2" | grep -q "UNJUDGED"' _ "$ENGINE/scripts/kb-verify" "$TMP/vjudged"
+
+# #289: a fetch with no grep fragment, asserted by an inline python3 -c or awk body, is judged by the string literals in
+# that body. The longest being short is WEAK short-fragment and demotes the stamp as a short grep does; a long literal, or
+# none, stays UNJUDGED and asserted (the lint here only demotes; a long message beside a short tested literal is the accepted limit).
+build_clean "$TMP/vinl" --stamp "$(date -d "$KB_TODAY -20 days" +%F)"
+{
+  printf '\n## Issue example\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/a | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n"
+  printf '\n## Awk short\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/b | awk '/Title/ {f=1} END {exit !f}'\n"
+  printf '\n## Quote idiom\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/c | python3 -c 'import sys; sys.exit(0 if '\"'\"'Title'\"'\"' in sys.stdin.read() else 1)'\n"
+  printf '\n## Sentence\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/d | python3 -c 'import sys; sys.exit(0 if \"Each gadget weighs two hundred grams\" in sys.stdin.read() else 1)'\n"
+  printf '\n## Long message\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/e | python3 -c 'import sys; ok = \"Title\" in sys.stdin.read(); print(\"the page no longer carries the title we asserted\"); sys.exit(0 if ok else 1)'\n"
+  printf '\n## No literal\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/f | python3 -c 'import sys; sys.exit(0)'\n"
+  printf '\n## Stub\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://a.example.test/g | python3 -c 'import sys; sys.exit(0 if \"Title\" in sys.stdin.read() else 1)'\n"
+} >> "$TMP/vinl/widgets.md"
+for sec in "Issue example" "Awk short" "Quote idiom"; do
+  case_run "inline literals: $sec is WEAK short-fragment (#289)" 0 "WEAK widgets.md § $sec: asserts 1 word ('Title'" -- \
+    "$ENGINE/scripts/kb-verify" "$TMP/vinl"
+done
+for sec in "Sentence" "Long message" "No literal"; do
+  case_run "inline literals: $sec stays UNJUDGED, not WEAK (#289)" 0 "UNJUDGED widgets.md § $sec: fetches" -- \
+    "$ENGINE/scripts/kb-verify" "$TMP/vinl"
+  case_run "inline literals: ...and $sec is not WEAK" 1 "" -- \
+    bash -c '"$1" "$2" | grep -q "WEAK widgets.md § $3:"' _ "$ENGINE/scripts/kb-verify" "$TMP/vinl" "$sec"
+done
+case_run "inline literals: a reserved-host stub is skipped entirely" 1 "" -- \
+  bash -c '"$1" "$2" | grep -qE "(WEAK|UNJUDGED) widgets.md § Stub:"' _ "$ENGINE/scripts/kb-verify" "$TMP/vinl"
+# demotion: WEAK stamps are unasserted (short lease), so 3 of the 7 fixture stamps are not "asserted" in the lease
+case_run "inline literals: the three WEAK stamps are demoted, the UNJUDGED ones stay in coverage" 0 "assertion coverage 4 of 8 sourced sections" -- \
+  "$ENGINE/scripts/kb-due" "$TMP/vinl" --nudge
 
 # #288: a Recheck whose URLs are all under reserved, non-resolvable names (RFC 2606 / 6761) contacts nothing, so it
 # is not a fetching assertion: not WEAK, not reused, not UNJUDGED. One real URL among them and it is judged as before.

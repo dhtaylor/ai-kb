@@ -6,6 +6,17 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- The assertion lint judges a fetching Recheck asserted by an inline `python3 -c` or `awk` body by its string literals (#289).
+  #275 reported a fetch with no `grep` fragment as `UNJUDGED` however plainly weak it was, so
+  `curl -fsSL <page> | python3 -c 'import sys; sys.exit(0 if "Title" in sys.stdin.read() else 1)'` passed as
+  unread while `grep -q Title` was flagged and demoted. Now the quoted literals in the body are read (the shell's
+  `'"'"'` idiom included, awk `/regex/` literals too; URLs and literals with no letter or digit are left out), and when the
+  longest is no longer than the short-fragment limit (4 words) the Recheck is `WEAK` `short-fragment` and demotes
+  its stamp as a short grep does. The rule is asymmetric on purpose: a longer longest literal, or none readable,
+  leaves it `UNJUDGED` and asserted, because the longest literal may be a message (`print("page lost its title")`)
+  rather than the asserted text, so a long literal never clears a check; the lint here only demotes. `jq`,
+  scripts and `python3 file.py` are not read. A command skipped by the reserved-host rule (#288) is still skipped. Over
+  the nine registered libraries the output is unchanged (no Recheck is newly `WEAK`).
 - The assertion lint no longer reads a Recheck as fetching when every URL in it is under a name that cannot resolve (#288).
   A Recheck that replaces `urlopen` with a stub to test an engine script offline, pointed at
   `http://example.invalid/`, matched the fetch pattern and was reported `UNJUDGED` (and would have been judged `WEAK`
