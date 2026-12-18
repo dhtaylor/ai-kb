@@ -106,6 +106,16 @@ class Kinds(Lib):
         self.assertEqual([s.heading for s in self.sweep().stamps], ["Plain"])
 
 
+class Conflicted(Lib):
+    def test_a_stamp_says_whether_its_section_is_conflicted(self):
+        self.write("widgets.md",
+                   section("Plain", 20, recheck="true"),
+                   "\n## Disputed\n\nstatus: CONFLICTED · since: 2026-01-01\n\nA says x, B says y.\n\n"
+                   f"Source: manual\nVerified: {ago(20)} · by: agent · method: manual\nRecheck: true\n")
+        got = self.sweep()
+        self.assertEqual([(s.heading, s.conflicted) for s in got.stamps], [("Plain", False), ("Disputed", True)])
+
+
 class Lint(Lib):
     def test_a_fragment_reused_across_two_files_flags_both_stamps(self):
         self.write("widgets.md", section("One", 20, recheck=REUSED))

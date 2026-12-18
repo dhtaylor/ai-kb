@@ -354,6 +354,11 @@ for them.
   leaves (§2), episodic notes and source stubs are records, not fact files. `check-kb` fails a
   section with no `Source:` line, from contract 2.5. An unsourced section is unchecked, and the
   `verified:` floor never sees it.
+- **A sourced section sits under a `##` heading or deeper.** A `Source:` line under the `#` title or
+  before any heading starts no section a reader is served, so it is not counted as sourced, and its
+  `Verified:` stamp and `Recheck:` are left out of assertion coverage and the unstamped count. This is
+  the rule that exempts the intro (above), not a defect in the count. `check-kb` warns about such a
+  line at every contract version, and it never fails on one: move it under a `##` heading.
 - **Dedup merges provenance.** When two copies of a fact collapse into one canonical home, keep
   **all** contributing `[[source]]` links — never drop a citation in a merge.
 - **Corroboration keeps its own stamp.** When a second source confirms a claim the KB already holds,
@@ -472,11 +477,14 @@ Verified: 2026-09-19 · by: agent · method: query
   shell and should carry none. **An assertion that cannot fail is worse than none**: it manufactures
   freshness on a schedule.
 
-  An assertion runs from its fact file's directory with `KB_ENGINE_ROOT` set to the engine running
-  it. One that tests an engine script names it as `"$KB_ENGINE_ROOT/scripts/<name>"`, never by a
-  relative path out of the library: a library can be registered anywhere (§2), so `../../scripts`
-  holds only in the default layout and elsewhere fails as though the fact were stale. `kb-verify`
-  reports such a path on every run.
+  An assertion runs in its own temporary directory, created for it and removed afterwards, with
+  stdin closed. `KB_FACT_DIR` names the fact file's directory, for the rare check that needs it, and
+  `KB_ENGINE_ROOT` is set to the engine running it. A Recheck must not write outside its temporary
+  directory: a tool that writes into its working directory cannot litter the library, and a check
+  that reads stdin gets end of file. One that tests an engine script names it as
+  `"$KB_ENGINE_ROOT/scripts/<name>"`, never by a relative path out of the library: a library can be
+  registered anywhere (§2), so `../../scripts` holds only in the default layout and elsewhere fails
+  as though the fact were stale. `kb-verify` reports such a path on every run.
 
   The command must parse: `check-kb` runs `/bin/sh -n -c` on it (the shell `kb-verify` runs it under)
   and fails one the shell rejects, at every contract version. The assertion is one line, so a quoted

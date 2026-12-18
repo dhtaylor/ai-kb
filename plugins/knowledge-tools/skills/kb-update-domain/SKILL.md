@@ -232,7 +232,7 @@ Only after that review do you commit, and if the reviewer edits anything at the 
 Run the engine's checks against the library you wrote to, before your first write and again after,
 and report each one's output verbatim:
 
-- `scripts/check-kb <library-path>` (the target is required, and it is the library's path, not its name);
+- `scripts/check-kb <library-path>` (the target is required; a registered name works too, but the path is unambiguous);
 - `scripts/check-scope <library-path>`;
 - `scripts/check-golden <library-path>`;
 - `scripts/check-xlinks --installed` — add its path after `--installed` if it is not registered yet, or if it is a project tree.

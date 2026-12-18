@@ -1057,6 +1057,79 @@ patch "$TMP/vmethod/widgets.md" 's/^Verified: .*$/Verified: 2026-01-01 · by: ag
 case_run "--apply restamp records method: query" 0 "by: agent · method: query" -- \
   grep -F "Verified: $KB_TODAY" "$TMP/vmethod/widgets.md"
 
+# Part of #276: a CONFLICTED section's stamp certifies nothing (§7), so a passing Recheck under one
+# is run and reported but --apply never restamps it, and the summary names what it skipped.
+build_clean "$TMP/vconf"
+printf '\n## Colour\n\nstatus: CONFLICTED · since: 2026-01-01\n\nClaim A: red. Claim B: blue.\n\nSource: manual\nVerified: 2026-01-01 · by: agent · method: manual\nRecheck: true\n' >> "$TMP/vconf/widgets.md"
+case_run "--apply skips a CONFLICTED section whose Recheck passes, and names it (#276)" 0 "skipped 1 CONFLICTED section(s)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes --apply
+case_run "--apply leaves a CONFLICTED section's stamp as it was (#276)" 0 "Verified: 2026-01-01" -- \
+  grep -F "Verified: 2026-01-01" "$TMP/vconf/widgets.md"
+case_run "a CONFLICTED section's passing Recheck still runs (#276)" 0 "PASS widgets.md § Colour" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vconf" --all --yes
+
+# #274: an assertion runs in a fresh temporary directory with stdin closed; KB_FACT_DIR names the
+# fact file's directory. A tool that writes into its cwd cannot litter the library, and a check
+# that reads stdin cannot swallow the caller's.
+build_clean "$TMP/vcwd"
+printf 'Recheck: touch litter.txt\n' >> "$TMP/vcwd/widgets.md"
+"$ENGINE/scripts/kb-verify" "$TMP/vcwd" --all --yes >/dev/null 2>&1
+case_run "a Recheck's cwd is not the fact file's directory: nothing it writes lands there (#274)" 0 "" -- \
+  test ! -e "$TMP/vcwd/litter.txt"
+build_clean "$TMP/vcwd2"
+printf 'Recheck: [ ! -e widgets.md ] && [ -f "$KB_FACT_DIR/widgets.md" ] && [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vcwd2" >> "$TMP/vcwd2/widgets.md"
+case_run "a Recheck runs outside the fact file's directory, which KB_FACT_DIR names (#274)" 0 "PASS widgets.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vcwd2" --all --yes
+case_run "KB_FACT_DIR is set for an unattended run too (#274)" 0 "PASS widgets.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vcwd2" --all --yes --unattended
+build_clean "$TMP/vstdin"
+printf 'Recheck: [ -z "$(cat)" ]\n' >> "$TMP/vstdin/widgets.md"
+case_run "a Recheck cannot read the caller's stdin (#274)" 0 "PASS widgets.md § Limits" -- \
+  bash -c 'echo caller-input | "$1" "$2" --all --yes' _ "$ENGINE/scripts/kb-verify" "$TMP/vstdin"
+build_clean "$TMP/vsubdir"
+mkdir "$TMP/vsubdir/sub"; cp "$TMP/vsubdir/widgets.md" "$TMP/vsubdir/sub/inner.md"
+sed -i 's/^name: widgets$/name: inner/' "$TMP/vsubdir/sub/inner.md"
+printf 'Recheck: [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vsubdir/sub" >> "$TMP/vsubdir/sub/inner.md"
+case_run "KB_FACT_DIR is the directory of the file that holds the Recheck (#274)" 0 "PASS sub/inner.md § Limits" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vsubdir" --all --yes
+
+# #270: a command that takes a library accepts a registered name as well as a path, resolved by one
+# helper (kbengine.registry.resolve). A name that is also a different path in the cwd is refused.
+RNHOME="$TMP/rnhome"; mkdir -p "$RNHOME/.config/ai-kb" "$TMP/ncwd"
+build_clean "$TMP/nlibs/vn"
+git config --file "$RNHOME/.config/ai-kb/libraries" library.vn.path "$TMP/nlibs/vn"
+byname() { local d="$1"; shift; (cd "$d" && HOME="$RNHOME" "$@"); }
+case_run "check-kb accepts a registered library's name (#270)" 0 "clean" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-kb" vn
+case_run "check-golden accepts a registered library's name (#270)" 0 "clean" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" vn
+case_run "kb-prepare accepts a registered library's name (#270)" 2 "is not a git repository with a commit" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/kb-prepare" distill vn
+mkdir -p "$TMP/ncwd/vn"; printf -- '---\nname: x\n---\n' > "$TMP/ncwd/vn/INDEX.md"
+case_run "check-kb refuses a name that is also a different path, naming both (#270)" 2 "$TMP/ncwd/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-kb" vn
+case_run "check-golden refuses a name that is also a different path (#270)" 2 "$TMP/nlibs/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" vn
+case_run "kb-prepare refuses a name that is also a different path (#270)" 2 "$TMP/nlibs/vn" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/kb-prepare" distill vn
+case_run "a path with ./ is the path, not the name (#270)" 1 "" -- \
+  byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" ./vn
+
+# #272: a Source: line under the title or before any heading is not a sourced section (§6), so its
+# stamp and Recheck are not counted either. check-kb says so, as a warning and never a failure.
+build_clean "$TMP/srcH1"
+patch "$TMP/srcH1/widgets.md" 's/^# Widgets$/# Widgets\n\nSource: manual\nVerified: 2026-09-22 · by: agent · method: manual/'
+case_run "a Source: line under the H1 is a warning, not a failure (#272)" 0 "WARN $TMP/srcH1/widgets.md:" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH1"
+case_run "...and the warning says it is not counted toward assertion coverage (#272)" 0 "is not counted toward assertion coverage" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH1"
+build_clean "$TMP/srcH0"
+patch "$TMP/srcH0/widgets.md" 's/^# Widgets$/Source: manual\n\n# Widgets/'
+case_run "a Source: line before any heading is a warning too (#272)" 0 "WARN $TMP/srcH0/widgets.md:" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH0"
+case_run "a Source: line under an H2 draws no such warning (#272)" 0 "" -- \
+  bash -c '! "$1" "$2" | grep -q "not counted toward assertion coverage"' _ "$ENGINE/scripts/check-kb" "$TMP/vpass"
+
 # Rechecks that cannot fail (issues #34, #41): a doc-review assertion that greps a page for its
 # own title, or one sentence reused across many sections, passes while the page exists. Found
 # statically, on every run, with nothing fetched or executed; reported, never a failure.
@@ -1354,7 +1427,7 @@ The service listens on port 9090.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=9090$' system-config.txt
+Recheck: grep -q '^port=9090$' $KB_FACT_DIR/system-config.txt
 EOF
 
 fm stale-true general > "$TMP/vfixture/stale-true.md"
@@ -1367,7 +1440,7 @@ The service listens on port 8080.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=8080$' system-config.txt
+Recheck: grep -q '^port=8080$' $KB_FACT_DIR/system-config.txt
 EOF
 
 fm fresh-fact general > "$TMP/vfixture/fresh-fact.md"
@@ -1435,7 +1508,7 @@ The service listens on port 8080.
 
 Source: manual
 Verified: 2026-01-01 · by: human · method: query
-Recheck: grep -q '^port=8080$' system-config.txt
+Recheck: grep -q '^port=8080$' $KB_FACT_DIR/system-config.txt
 EOF
 printf -- '- [stale-true](stale-true.md) — a stale, true fact\n' >> "$TMP/vfixture-noapply/INDEX.md"
 "$ENGINE/scripts/kb-verify" "$TMP/vfixture-noapply" --yes >/dev/null 2>&1
@@ -1453,7 +1526,7 @@ case_run "queue: a failing assertion under --yes writes exactly one entry" 0 "" 
   sh -c "[ \$(grep -c '^- id:' '$VQ') = 1 ]"
 case_run "queue: entry names the failing file" 0 "" -- grep -qF 'file: "stale-wrong.md"' "$VQ"
 case_run "queue: entry names the section" 0 "" -- grep -qF 'section: "Port"' "$VQ"
-case_run "queue: entry carries the assertion" 0 "" -- grep -qF "grep -q '^port=9090\$' system-config.txt" "$VQ"
+case_run "queue: entry carries the assertion" 0 "" -- grep -qF "grep -q '^port=9090\$' \$KB_FACT_DIR/system-config.txt" "$VQ"
 case_run "queue: entry carries the stamp it carried when it failed" 0 "" -- \
   grep -qF 'stamp: "2026-01-01 · by: human · method: query"' "$VQ"
 case_run "queue: entry is open, for a human to triage" 0 "" -- grep -qF 'status: "open"' "$VQ"
@@ -2983,7 +3056,7 @@ printf 'port=8080\n' > "$X/kb/fx/system-config.txt"
 fm service-port general > "$X/kb/fx/service-port.md"
 printf '%s\n' '# Service Port' '' '## Port' '' 'The service listens on port 9090.' '' \
   'Source: manual' 'Verified: 2026-01-01 · by: human · method: query' \
-  "Recheck: grep -q '^port=9090\$' system-config.txt" >> "$X/kb/fx/service-port.md"
+  "Recheck: grep -q '^port=9090\$' \$KB_FACT_DIR/system-config.txt" >> "$X/kb/fx/service-port.md"
 printf -- '- [service-port](service-port.md) — the port the service listens on\n' >> "$X/kb/fx/INDEX.md"
 cp "$X/kb/fx/service-port.md" "$X/service-port.before"
 watch_snapshot "$X/snap/baseline.html" 255 "Home" 2026-01-01

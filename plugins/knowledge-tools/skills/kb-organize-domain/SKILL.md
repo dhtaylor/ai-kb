@@ -119,7 +119,7 @@ the domain has no oracle at all.
 
 Run the engine's checks and report each one's output verbatim:
 
-- `scripts/check-kb <library-path>` (the library's path, not its name);
+- `scripts/check-kb <library-path>` (a registered name works too; the path is unambiguous);
 - `scripts/check-golden <library-path>` — the golden set still names files that exist and excerpts they
   contain, which is Step 6 proved rather than asserted;
 - `scripts/check-xlinks --installed` — no registered library still points at an old slug

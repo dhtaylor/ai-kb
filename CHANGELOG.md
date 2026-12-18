@@ -6,6 +6,27 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
+  under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
+  `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read
+  "1 of 1 sourced section" with a `Source:` line in every file. The rule is unchanged and now written
+  down where sourced sections are defined; the warning is at every contract version and never a failure.
+- `kb-prepare`, `check-kb` and `check-golden` take a registered library's name as well as its path
+  (#270). One helper, `kbengine.registry.resolve`, tries the registry first and falls back to a path.
+  A name that is also a different directory in the current one is refused, naming both: write `./name`
+  for the path. `kb-prepare`'s usage reads `<library name or path>`, and the `kb-distill`,
+  `kb-organize-domain` and `kb-update-domain` skills no longer say a bare name finds no files.
+- `kb-verify --apply` never restamps a `CONFLICTED` section, and lists the ones it skipped in its
+  summary. A passing `Recheck:` under a disputed section was restamped like any other, manufacturing a
+  stamp CONVENTIONS §7 says certifies nothing. The Recheck still runs and is reported. `kbengine.lease`'s
+  `Stamp` gains `conflicted`. Part of #276: the other gaps there (what a Recheck under a `CONFLICTED`
+  section means, running it on every scheduled pass, and its place in coverage) wait for contract work.
+- `kb-verify` runs each assertion in its own temporary directory, removed afterwards, with stdin closed
+  (#274). `KB_FACT_DIR` names the fact file's directory for a check that needs it. A tool that writes
+  into its working directory no longer leaves a file in the library, and a check that reads stdin no
+  longer swallows the caller's. CONVENTIONS §7 says so and adds that a Recheck must not write outside its
+  temporary directory. No Recheck in the registered libraries reads its working directory. No contract
+  version changes: what a library must hold is as before (CONVENTIONS §14).
 ## v0.6.1 — 2026-11-25
 
 Changes since v0.6.0. A patch release: no script, skill, agent or contract changes. This engine
