@@ -12,6 +12,8 @@ Covers, within a single root:
                         no stamp is dated in the future
   * section provenance — a section with content in a fact file has a Source: line (§6);
                         fails from contract 2.5, warns below
+  * Source: placement — a Source: line under the # title or before any heading is warned about: the
+                        section is not counted as sourced (§6, #272)
   * links_to          — every library a [[library:slug]] link names is listed, with its origin,
                         under links_to: in the root INDEX.md (§3, ADR-0020); fails from 2.6
   * unasserted_ttl    — if the root INDEX.md declares the short lease, it is <N>d and shorter than
@@ -236,6 +238,14 @@ def main(root: pathlib.Path) -> int:
             defects.append(f"{f}: {lib.problem('kb_contract')}")
 
         if kinds[f] == "fact":
+            # A Source: line under the H1 or before any heading starts no sourced section (§6): its
+            # stamp and Recheck are outside assertion coverage and the unstamped count too (#272).
+            for sec in factfiles.sections(text):
+                if sec.level < 2 and sec.sources:
+                    where = "before any heading" if sec.level == 0 else "under the # title"
+                    warnings.append(f"{f}:{sec.sources[0].line}: Source: line {where} is not counted toward "
+                                    f"assertion coverage or the unstamped count, nor are its stamp and Recheck "
+                                    f"— put it under a ## heading (§6)")
             for heading in factfiles.unsourced(factfiles.sections(block[2])):
                 rule((2, 5), f"{f}: section '{heading}' has no Source: line — cite where it came "
                              f"from, or move it out of the fact file (§6)")

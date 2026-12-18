@@ -1115,6 +1115,21 @@ case_run "kb-prepare refuses a name that is also a different path (#270)" 2 "$TM
 case_run "a path with ./ is the path, not the name (#270)" 1 "" -- \
   byname "$TMP/ncwd" "$ENGINE/scripts/check-golden" ./vn
 
+# #272: a Source: line under the title or before any heading is not a sourced section (§6), so its
+# stamp and Recheck are not counted either. check-kb says so, as a warning and never a failure.
+build_clean "$TMP/srcH1"
+patch "$TMP/srcH1/widgets.md" 's/^# Widgets$/# Widgets\n\nSource: manual\nVerified: 2026-09-22 · by: agent · method: manual/'
+case_run "a Source: line under the H1 is a warning, not a failure (#272)" 0 "WARN $TMP/srcH1/widgets.md:" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH1"
+case_run "...and the warning says it is not counted toward assertion coverage (#272)" 0 "is not counted toward assertion coverage" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH1"
+build_clean "$TMP/srcH0"
+patch "$TMP/srcH0/widgets.md" 's/^# Widgets$/Source: manual\n\n# Widgets/'
+case_run "a Source: line before any heading is a warning too (#272)" 0 "WARN $TMP/srcH0/widgets.md:" -- \
+  "$ENGINE/scripts/check-kb" "$TMP/srcH0"
+case_run "a Source: line under an H2 draws no such warning (#272)" 0 "" -- \
+  bash -c '! "$1" "$2" | grep -q "not counted toward assertion coverage"' _ "$ENGINE/scripts/check-kb" "$TMP/vpass"
+
 # Rechecks that cannot fail (issues #34, #41): a doc-review assertion that greps a page for its
 # own title, or one sentence reused across many sections, passes while the page exists. Found
 # statically, on every run, with nothing fetched or executed; reported, never a failure.

@@ -6,6 +6,11 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `check-kb` warns about a `Source:` line under the `#` title or before any heading (#272). Only a section
+  under a `##` heading or deeper is sourced (CONVENTIONS §6), so such a line, with its stamp and
+  `Recheck:`, was silently left out of assertion coverage and the unstamped count: a library could read
+  "1 of 1 sourced section" with a `Source:` line in every file. The rule is unchanged and now written
+  down where sourced sections are defined; the warning is at every contract version and never a failure.
 - `kb-prepare`, `check-kb` and `check-golden` take a registered library's name as well as its path
   (#270). One helper, `kbengine.registry.resolve`, tries the registry first and falls back to a path.
   A name that is also a different directory in the current one is refused, naming both: write `./name`

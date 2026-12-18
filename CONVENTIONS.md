@@ -354,6 +354,11 @@ for them.
   leaves (§2), episodic notes and source stubs are records, not fact files. `check-kb` fails a
   section with no `Source:` line, from contract 2.5. An unsourced section is unchecked, and the
   `verified:` floor never sees it.
+- **A sourced section sits under a `##` heading or deeper.** A `Source:` line under the `#` title or
+  before any heading starts no section a reader is served, so it is not counted as sourced, and its
+  `Verified:` stamp and `Recheck:` are left out of assertion coverage and the unstamped count. This is
+  the rule that exempts the intro (above), not a defect in the count. `check-kb` warns about such a
+  line at every contract version, and it never fails on one: move it under a `##` heading.
 - **Dedup merges provenance.** When two copies of a fact collapse into one canonical home, keep
   **all** contributing `[[source]]` links — never drop a citation in a merge.
 - **Corroboration keeps its own stamp.** When a second source confirms a claim the KB already holds,
