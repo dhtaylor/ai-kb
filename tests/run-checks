@@ -3251,6 +3251,40 @@ case_run "the batched scan still flags a pattern hit (#278)" 1 "SECRET? aws.md" 
 case_run "the batched scan still flags PII (#278)" 1 "PII? pii.md" -- btrun --worktree
 case_run "the batched scan still reports UTF-16 as UNSCANNED and scans the rest (#278)" 1 "UNSCANNED utf16.md" -- btrun --worktree
 case_run "the batched scan reports 5 findings, no more (#278)" 1 "5 finding(s)" -- btrun --worktree
+
+# #277: check-secrets --range BASE HEAD scans the blobs the commits in BASE..HEAD add or modify,
+# with the same passes, exemptions and lint-allow as --all, and not what BASE already holds.
+rg="$TMP/rng"; mkdir -p "$rg/documents" "$rg/sources"; git init -q "$rg"
+printf -- '---\nname: x-index\ndomain: x\n---\n# x\n' > "$rg/INDEX.md"
+printf 'x\n%s = %s\n' "pass""word" "$CAPPW" > "$rg/sources/old-leak.md"
+git -C "$rg" add -A >/dev/null 2>&1; git -C "$rg" -c user.email=t@t -c user.name=t commit -qm base >/dev/null 2>&1
+RNG_BASE=$(git -C "$rg" rev-parse HEAD)
+case_run "--range does not rescan a secret already present at BASE (#277)" 0 "clean" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD"
+printf 'plain\n' > "$rg/sources/fine.md"
+git -C "$rg" add -A >/dev/null 2>&1; git -C "$rg" -c user.email=t@t -c user.name=t commit -qm fine >/dev/null 2>&1
+printf 'x\nkey = "%s%s"\n' "AKIA" "ABCDEFGHIJKLMNOP" > "$rg/sources/added.md"
+printf 'mail jane.doe@corp''mail.io\n' > "$rg/sources/with space.md"
+printf 'USE [AcmeErp2019''SalesHistoryArchive]\n' > "$rg/documents/dump.sql"
+printf 'x\nkey = "%s%s" lint-allow: test\n' "AKIA" "ABCDEFGHIJKLMNOQ" > "$rg/sources/allowed.md"
+git -C "$rg" add -A >/dev/null 2>&1; git -C "$rg" -c user.email=t@t -c user.name=t commit -qm added >/dev/null 2>&1
+git -C "$rg" rm -q sources/added.md "sources/with space.md"; git -C "$rg" -c user.email=t@t -c user.name=t commit -qm removed >/dev/null 2>&1
+case_run "--range catches a secret added in one commit and deleted in a later one (#277)" 1 "SECRET? sources/added.md" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD"
+case_run "--range catches PII in a path with a space, deleted later (#277)" 1 "PII? sources/with space.md" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD"
+case_run "--range does not report the secret that was already at BASE (#277)" 0 "" -- \
+  sh -c "cd '$rg' && ! '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD | grep -q old-leak"
+case_run "--range gives a documents/ artifact the archive exemption and honours lint-allow (#277)" 0 "" -- \
+  sh -c "cd '$rg' && ! '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD | grep -e dump.sql -e allowed.md"
+case_run "--all still reports the secret at BASE, which --range leaves to it (#277)" 1 "SECRET? sources/old-leak.md" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --all"
+case_run "--range is clean over a range that adds nothing flagged (#277)" 0 "clean" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range '$RNG_BASE' HEAD~2"
+case_run "--range with an unknown revision is exit 2 (#277)" 2 "not a commit" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range nonesuch HEAD"
+case_run "--range without both revisions is exit 2 (#277)" 2 "usage" -- \
+  sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range HEAD"
 # ------------------------------------------------------------ grade-routing ----
 # The agent tier of the routing check, graded from a subagent transcript's tool calls. The
 # transcripts are SYNTHETIC: assistant records whose message.content holds tool_use blocks,
