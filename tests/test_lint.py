@@ -101,5 +101,68 @@ class Unjudged(Findings):
         self.assertEqual(self.findings(), {"Py": [], "Weak": ["short-fragment"]})
 
 
+class Reserved(Findings):
+    """#288: a Recheck whose URLs are all under reserved, non-resolvable names (RFC 2606 / 6761) contacts
+    nothing, so it is not a fetching assertion: no WEAK, no reused-fragment, no UNJUDGED. One real URL
+    among them and it is judged as before."""
+    # modelled on knowledge-architecture, agent-lifecycle-roles.md § The request timeout
+    STUB = ("python3 -I -B -c 'import urllib.request as R, sys; seen = []; "
+            "R.urlopen = lambda req, timeout=None: seen.append(timeout); "
+            "m.fetch(\"http://example.invalid/\"); sys.exit(0 if seen else 1)' \"$KB_ENGINE_ROOT/scripts/kb-sources\"")
+    REAL = "https://docs.widgets.dev/a"
+    assess = Unjudged.assess
+
+    def quiet(self, *rechecks):
+        got = self.assess(*rechecks)
+        self.assertEqual((got.findings, got.weak, got.unjudged), ({}, (), ()), rechecks)
+
+    def test_a_stubbed_network_call_is_not_reported(self):
+        self.quiet(self.STUB)
+
+    def test_a_grep_of_a_reserved_url_is_not_weak(self):
+        self.quiet("curl -fsSL https://example.invalid/ | grep -q x",
+                   "curl -fsSL https://example.invalid/ | grep -qF 'Title'")
+
+    def test_reserved_urls_are_not_a_reused_fragment(self):
+        self.write("widgets.md", *(section(f"S{i}", "curl -fsSL https://example.test/p | grep -qF 'Widgets'") for i in range(4)))
+        self.write("gadgets.md", section("G", "curl -fsSL https://example.test/p | grep -qF 'Widgets'"))
+        self.assertEqual(set(map(tuple, self.findings().values())), {()})
+
+    def test_a_real_host_is_judged_as_before(self):
+        got = self.assess(f"curl -fsSL {self.REAL} | grep -qF 'Title'", f"curl -fsSL {self.REAL} | python3 -c 'import sys'")
+        self.assertEqual(len(got.weak), 1)
+        self.assertIn("WEAK widgets.md § S0: greps 1 word", got.weak[0])
+        self.assertEqual(len(got.unjudged), 1)
+        self.assertIn("S1", got.unjudged[0])
+
+    def test_names_that_resolve_are_judged(self):
+        got = self.assess("curl -fsSL https://example.com | grep -q Example", "curl -fsSL http://localhost:8080 | grep -q Title",
+                          "curl -fsSL https://sub.example.com/a | grep -q Title")
+        self.assertEqual(len(got.weak), 3)
+
+    def test_one_real_url_among_reserved_ones_is_judged_as_today(self):
+        got = self.assess(f"curl -fsSL https://example.invalid/ {self.REAL} | grep -qF 'Title'",
+                          f"curl -fsSL {self.REAL} https://example.invalid/ | grep -qF 'Title'",
+                          f"curl -fsSL https://example.invalid/ {self.REAL} | python3 -c 'import sys'")
+        self.assertEqual(len(got.weak), 2)
+        self.assertEqual(len(got.unjudged), 1)
+
+    def test_host_matching(self):
+        reserved = ["http://example.invalid/", "https://a.b.test/x", "https://x.example/", "https://EXAMPLE.INVALID/a",
+                    "https://x.example:8443/a", "https://Sub.Example.Test:8080/a", "http://thing.invalid:80",
+                    "https://x.test:443/a", "http://thing.invalid./a",
+                    "https://me@x.test:443/a"]   # lint-allow: userinfo is stripped before the host is read
+        real = ["https://notexample.com/a", "https://example.com.evil.net/a", "https://docs.widgets.dev/a",
+                "https://example.com:80@evil.net/a",   # lint-allow: example host in userinfo
+                "https://evil.net\\@example.com/", "https://example.com/", "https://sub.example.com/a",
+                "https://example.net/", "https://example.org:8443/a", "http://localhost/", "http://localhost:8080/p",
+                "http://foo.localhost/", "https://invalid.com/", "https://test.org/", "https://localhost.evil.net/",
+                "https://example.co/", "https://invalid.evil.net/"]
+        for u in reserved:
+            self.quiet(f"curl -fsSL {u} | python3 -c 'import sys'")
+        for u in real:
+            self.assertEqual(len(self.assess(f"curl -fsSL {u} | python3 -c 'import sys'").unjudged), 1, u)
+
+
 if __name__ == "__main__":
     unittest.main()
