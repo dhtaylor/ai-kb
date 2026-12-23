@@ -3484,6 +3484,97 @@ case_run "--range with an unknown revision is exit 2 (#277)" 2 "not a commit" --
   sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range nonesuch HEAD"
 case_run "--range without both revisions is exit 2 (#277)" 2 "usage" -- \
   sh -c "cd '$rg' && '$ENGINE/scripts/check-secrets' --range HEAD"
+# #293: a PDF's page text sits in compressed streams the raw-byte passes cannot read, so check-secrets
+# extracts it with poppler's pdftotext and runs the same passes over each page. These cases put a fake
+# pdftotext first on PATH: it prints the file's lines after the %PDF- line, `@@` standing for a form
+# feed (the page break), or fails with the exit status the file names. No text extractor, no scan.
+pdfbin="$TMP/pdfbin"; mkdir -p "$pdfbin"
+cat > "$pdfbin/pdftotext" <<'FAKE'
+#!/bin/sh
+# usage: pdftotext -layout IN OUT   (the real tool writes to stdout when OUT is -)
+while [ "$1" = -layout ]; do shift; done
+in=$1; out=$2
+case "$(cat "$in")" in *FAKE-EXIT-3*) echo "Error: permissions" >&2; exit 3 ;; esac
+case "$(cat "$in")" in *FAKE-EXIT-1*) echo "Error: could not open" >&2; exit 1 ;; esac
+tail -n +2 "$in" | sed 's/@@/\f/g' > "$out"
+FAKE
+chmod +x "$pdfbin/pdftotext"
+PDFMAIL="mail jane.doe@corp""mail.io please"
+mkpdf() { # mkpdf <path> <line>... -- a file with the PDF magic, then the lines
+  local f="$1"; shift; mkdir -p "$(dirname "$f")"; { printf '%%PDF-1.4\n'; printf '%s\n' "$@"; } > "$f"
+}
+pdfrun() { # pdfrun <dir> <args...> -- check-secrets in <dir> with the fake pdftotext first on PATH
+  local d="$1"; shift; ( cd "$d" && PATH="$pdfbin:$PATH" "$ENGINE/scripts/check-secrets" "$@" )
+}
+# a PATH with no pdftotext: links to the tools the script needs, and nothing else
+nopdf="$TMP/nopdfbin"; mkdir -p "$nopdf"
+for t in bash sh git awk sed sort tr grep xargs python3 cat head tail od wc mktemp rm cut env dirname basename mkdir; do
+  tp=$(command -v "$t" 2>/dev/null) && ln -sf "$tp" "$nopdf/$t"
+done
+pdfrun_nopdf() { local d="$1"; shift; ( cd "$d" && PATH="$nopdf" "$nopdf/bash" "$ENGINE/scripts/check-secrets" "$@" ); }
+
+pdf1="$TMP/pdf1"; git init -q "$pdf1"
+mkpdf "$pdf1/paper.pdf" "page one is plain" "@@title page" "$PDFMAIL" "@@last page"
+case_run "a PDF whose page 2 prints an e-mail is flagged, with its page (#293)" 1 "PII? paper.pdf (page 2)" -- \
+  pdfrun "$pdf1" --worktree
+git -C "$pdf1" add -A >/dev/null 2>&1
+case_run "the pre-commit (staged) mode flags it too (#293)" 1 "PII? paper.pdf (staged, page 2)" -- pdfrun "$pdf1"
+case_run "--file flags it too (#293)" 1 "PII? paper.pdf (page 2)" -- pdfrun "$pdf1" --file paper.pdf
+mkpdf "$TMP/pdf-sec/s.pdf" "x" "$(printf 'key = "%s%s"' AKIA ABCDEFGHIJKLMNOP)"
+case_run "a credential printed in a PDF is flagged as SECRET? with its page (#293)" 1 "SECRET? $TMP/pdf-sec/s.pdf (page 1)" -- \
+  pdfrun "$TMP/pdf-sec" --file "$TMP/pdf-sec/s.pdf"
+mkpdf "$TMP/pdf-la/l.pdf" "$PDFMAIL lint-allow: test fixture"
+case_run "lint-allow on an extracted line clears it (#293)" 0 "clean" -- pdfrun "$TMP/pdf-la" --file "$TMP/pdf-la/l.pdf"
+mkpdf "$TMP/pdf-ok/ok.pdf" "nothing to see" "@@here either"
+case_run "a clean PDF passes (#293)" 0 "clean" -- pdfrun "$TMP/pdf-ok" --file "$TMP/pdf-ok/ok.pdf"
+case_run "pdftotext not installed: UNSCANNED, exit 1 (#293)" 1 "UNSCANNED $TMP/pdf-ok/ok.pdf" -- \
+  pdfrun_nopdf "$TMP/pdf-ok" --file "$TMP/pdf-ok/ok.pdf"
+case_run "pdftotext not installed: says so (#293)" 1 "pdftotext is not installed" -- \
+  pdfrun_nopdf "$TMP/pdf-ok" --file "$TMP/pdf-ok/ok.pdf"
+mkpdf "$TMP/pdf-bad/enc.pdf" "FAKE-EXIT-1"
+case_run "extraction failure (encrypted or damaged): UNSCANNED, exit 1, with pdftotext's status (#293)" 1 "pdftotext could not read it (exit status 1)" -- \
+  pdfrun "$TMP/pdf-bad" --file "$TMP/pdf-bad/enc.pdf"
+mkpdf "$TMP/pdf-bad/perm.pdf" "FAKE-EXIT-3"
+case_run "a permissions error is UNSCANNED too (#293)" 1 "UNSCANNED $TMP/pdf-bad/perm.pdf" -- \
+  pdfrun "$TMP/pdf-bad" --file "$TMP/pdf-bad/perm.pdf"
+mkpdf "$TMP/pdf-img/scan.pdf" "" "@@" "   "
+case_run "an empty text layer (image-only scan): UNSCANNED, exit 1 (#293)" 1 "no text layer" -- \
+  pdfrun "$TMP/pdf-img" --file "$TMP/pdf-img/scan.pdf"
+case_run "an UNSCANNED PDF does not tell the reader to rotate (#293)" 0 "" -- \
+  sh -c "! PATH='$pdfbin:'\"\$PATH\" '$ENGINE/scripts/check-secrets' --file '$TMP/pdf-img/scan.pdf' | grep -q 'needs rotation'"
+printf 'plain text, no magic\n' > "$TMP/pdf-img/notes.pdf"
+case_run "a .pdf file without the %PDF- magic is not run through pdftotext (#293)" 0 "clean" -- \
+  pdfrun_nopdf "$TMP/pdf-img" --file "$TMP/pdf-img/notes.pdf"
+# the archive exemption: a library's documents/ PDF skips only the bare-entropy rule on its text
+pdfarc="$TMP/pdfarc"; arc_lib "$pdfarc" documents/x.txt ""
+mkpdf "$pdfarc/documents/paper.pdf" "$IDENTS"
+git -C "$pdfarc" add -A >/dev/null 2>&1
+case_run "an archived PDF's extracted identifiers do not trip bare entropy (#293)" 0 "clean" -- pdfrun "$pdfarc"
+pdfarc2="$TMP/pdfarc2"; arc_lib "$pdfarc2" sources/x.txt ""
+mkpdf "$pdfarc2/sources/paper.pdf" "$IDENTS"
+git -C "$pdfarc2" add -A >/dev/null 2>&1
+case_run "the same PDF outside documents/ keeps the bare rule (#293)" 1 "SECRET? sources/paper.pdf (staged, page 1)" -- pdfrun "$pdfarc2"
+mkpdf "$pdfarc/documents/pii.pdf" "@@$PDFMAIL"
+git -C "$pdfarc" add -A >/dev/null 2>&1
+case_run "PII on the text of an archived PDF is still caught, with its page (#293)" 1 "PII? documents/pii.pdf (staged, page 2)" -- pdfrun "$pdfarc"
+# history: --range and --all read the blob, written to a file for pdftotext
+pdfh="$TMP/pdfh"; git init -q "$pdfh"; printf 'x\n' > "$pdfh/a.txt"
+git -C "$pdfh" add -A >/dev/null 2>&1; git -C "$pdfh" -c user.email=t@t -c user.name=t commit -qm base >/dev/null 2>&1
+PDFH_BASE=$(git -C "$pdfh" rev-parse HEAD)
+mkpdf "$pdfh/old.pdf" "@@@@$PDFMAIL"
+git -C "$pdfh" add -A >/dev/null 2>&1; git -C "$pdfh" -c user.email=t@t -c user.name=t commit -qm pdf >/dev/null 2>&1
+git -C "$pdfh" rm -q old.pdf; git -C "$pdfh" -c user.email=t@t -c user.name=t commit -qm rm >/dev/null 2>&1
+case_run "--range catches a PDF blob added and later deleted, with its page (#293)" 1 "PII? old.pdf (history" -- pdfrun "$pdfh" --range "$PDFH_BASE" HEAD
+case_run "--range names the page of the history hit (#293)" 1 ", page 3)" -- pdfrun "$pdfh" --range "$PDFH_BASE" HEAD
+case_run "--all catches the same PDF blob (#293)" 1 "PII? old.pdf (history" -- pdfrun "$pdfh" --all
+# the real pdftotext, when it is installed: a minimal uncompressed one-page PDF (poppler rebuilds the xref)
+if command -v pdftotext >/dev/null 2>&1; then
+  printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 60>>stream\nBT /F1 12 Tf 10 50 Td (%s) Tj ET\nendstream\nendobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' "jane.doe@corp""mail.io" > "$TMP/real.pdf"
+  case_run "the real pdftotext: a PDF printing an e-mail is flagged with its page (#293)" 1 "PII? $TMP/real.pdf (page 1)" -- \
+    "$ENGINE/scripts/check-secrets" --file "$TMP/real.pdf"
+else
+  echo "  skip  the real pdftotext case (pdftotext is not installed)"
+fi
 # #184 (point 4): an Azure Pipelines task reference `task: <Name>@<N>` is not a credential, and a
 # real one of that shape still is. The random values are assembled at run time, as above.
 ado="$TMP/ado"; mkdir -p "$ado"
