@@ -49,20 +49,55 @@ libs=""; count=0; broken=""; nbroken=0
 registry=$("$engine/scripts/kb-libraries" 2>&1) || registry="unreadable	$registry"
 # A read-only library (ADR-0020) is served, but is a consumer's copy: never written to here.
 readonly_libs=$("$engine/scripts/kb-libraries" --read-only 2>/dev/null | cut -f1)
-nro=0
+nro=0; names=(); paths=(); marks=()
 while IFS=$'\t' read -r state name path; do
   case "$state" in
     "") ;;
     ok) mark=""
         if printf '%s\n' "$readonly_libs" | grep -qxF -- "$name"; then mark=" (read-only)"; nro=$((nro+1)); fi
-        libs="${libs}
-  - ${name} -> ${path}${mark}"; count=$((count+1)) ;;
+        names+=("$name"); paths+=("$path"); marks+=("$mark"); count=$((count+1)) ;;
     unreadable) broken="${broken}
   ! the library registry could not be read: ${name}"; nbroken=$((nbroken+1)) ;;
     *) broken="${broken}
   ! ${name}: ${state} at ${path}"; nbroken=$((nbroken+1)) ;;
   esac
 done <<< "$registry"
+
+# The list gives the library home once and each library by name (issue #294): a path is printed only for a
+# library outside the home, or whose directory is not named for it. Paths are compared resolved, so a trailing
+# slash or a symlink does not make a library look elsewhere. With no library under the home there is nothing
+# to factor out, so each line keeps its path.
+if [ "$count" -gt 0 ]; then
+  home=$("$engine/scripts/kb-library" home 2>/dev/null)
+  kinds=$(python3 -c '
+import os, sys
+home = os.path.realpath(os.path.expanduser(sys.argv[1])) if sys.argv[1] else None
+for p in sys.argv[2:]:
+    p = p.rstrip("/")
+    inside = home is not None and os.path.realpath(os.path.dirname(p)) == home
+    print("in\t" + os.path.basename(p) if inside else "out")
+' "$home" "${paths[@]}" 2>/dev/null) || kinds=""
+  mapfile -t kinds_a <<< "$kinds"
+  anyin=""
+  for i in "${!names[@]}"; do case "${kinds_a[$i]:-out}" in in*) anyin=1 ;; esac; done
+  items=()
+  for i in "${!names[@]}"; do
+    k="${kinds_a[$i]:-out}"
+    if [ -n "$anyin" ] && [ "${k%%$'\t'*}" = in ]; then
+      d="${k#*$'\t'}"
+      if [ "$d" = "${names[$i]}" ]; then items+=("${names[$i]}${marks[$i]}"); else items+=("${names[$i]} (dir ${d})${marks[$i]}"); fi
+    elif [ -n "$anyin" ]; then items+=("${names[$i]} -> ${paths[$i]}${marks[$i]}")
+    else libs="${libs}
+  - ${names[$i]} -> ${paths[$i]}${marks[$i]}"
+    fi
+  done
+  if [ -n "$anyin" ]; then
+    list=""; for it in "${items[@]}"; do list="${list:+$list, }$it"; done
+    libs="
+  Library home: ${home} (a bare name is <home>/<name>; \"(dir X)\" is <home>/X; \"->\" is a path elsewhere; kb-libraries lists all paths)
+  ${list}"
+  fi
+fi
 
 # A machine set up before ADR-0014 installed libraries by putting them in <engine>/kb/. Until
 # kb-bootstrap --apply registers them once, they are not installed — and saying nothing would turn
@@ -124,6 +159,6 @@ case "$registry" in unreadable*) [ "$event" = SessionStart ] && msg="The knowled
 [ -n "$unmigrated" ] && [ "$event" = SessionStart ] && msg="Knowledge libraries in ${engine}/kb/ are not registered yet — run kb-bootstrap --apply."
 [ -n "$summary" ] && msg="${msg:+$msg · }${summary}"   # an error first, then the setting's warning and what is due
 emit "Knowledge engine resolves to: ${engine}
-Contract: ${engine}/CONVENTIONS.md — load it before curating or retrieving. Use these absolute paths directly with the Read tool; it does not expand \$KB_ENGINE_ROOT.
+Contract: ${engine}/CONVENTIONS.md — load it before curating or retrieving. Use absolute paths directly with the Read tool; it does not expand \$KB_ENGINE_ROOT.
 Domain libraries registered on this machine (${count}):${libs}${broken}${unmigrated}
 Each library is its own repository and is self-contained: its facts, its sources, its evidence and its golden set travel together. A reference of the form repo:path (e.g. ai-kb:CONVENTIONS.md) names another repository and is not a filesystem path.${rohint}${nudge}" "$msg"

@@ -4692,6 +4692,41 @@ case_run "kb-schedule run: a second run while one holds the lock exits 0 and doe
 case_run "schedulable: kb-schedule run from / with a stripped environment" 0 "exit=0" -- \
   sched env HOME="$KR/home" STUB_LOG="$KR/stub-args" STUB_RESULT="$PK/result" "$ENGINE/scripts/kb-schedule" run
 
+# ---------------------------------------- session start: the library list is compact (#294) ----
+# The library home is printed once, then the names; a path appears only for a library outside the home or
+# whose directory differs from its name. A hermetic HOME, the home chosen by KB_LIBRARY_HOME.
+CL="$TMP/compact"; CLH="$CL/home"; CLB="$CL/library-home"; CLO="$CL/outside"; mkdir -p "$CLH" "$CLB" "$CLO"
+build_clean "$CLB/alpha"; build_clean "$CLB/bravo"; build_clean "$CLB/delta-dir"; build_clean "$CLO/gamma"
+patch "$CLB/delta-dir/INDEX.md" 's/^domain: delta-dir$/domain: delta/'
+for l in alpha delta-dir; do HOME="$CLH" "$ENGINE/scripts/kb-library" add "$CLB/$l" >/dev/null 2>&1; done
+HOME="$CLH" "$ENGINE/scripts/kb-library" add "$CLB/bravo" --read-only >/dev/null 2>&1
+HOME="$CLH" "$ENGINE/scripts/kb-library" add "$CLO/gamma" >/dev/null 2>&1
+git config --file "$CLH/.config/ai-kb/libraries" kb.migrated true
+csess() { # csess [home]: the hook's output, with the library home given (default: CLB)
+  (cd "$TMP/session-cwd" && env -i HOME="$CLH" KB_LIBRARY_HOME="${1:-$CLB}" PATH="$PATH" "$ENGINE/scripts/kb-session-start"); }
+csess_has() { csess "${2:-$CLB}" | grep -qF -- "$1"; }
+csess_count() { csess | grep -oF -- "$CLB" | wc -l | tr -d ' '; }
+case_run "compact list: the library home is printed once" 0 "Library home: $CLB" -- csess
+case_run "compact list: ...and nothing else repeats it" 0 "1" -- csess_count
+case_run "compact list: a library under the home is a bare name" 0 "alpha," -- csess
+case_run "compact list: ...with no arrow and no path" 1 "" -- csess_has "alpha -> "
+case_run "compact list: the read-only mark stays beside the name" 0 "bravo (read-only)" -- csess
+case_run "compact list: a directory that differs from the name is shown" 0 "delta (dir delta-dir)" -- csess
+case_run "compact list: a library outside the home keeps its path" 0 "gamma -> $CLO/gamma" -- csess
+case_run "compact list: the count is unchanged" 0 "registered on this machine (4)" -- csess
+# a trailing slash, or a symlink to the home, is the same home
+ln -s "$CLB" "$CL/home-link"
+case_run "compact list: a home given with a trailing slash still compacts" 1 "" -- csess_has "alpha -> " "$CLB/"
+case_run "compact list: a symlinked home still compacts" 1 "" -- csess_has "alpha -> " "$CL/home-link"
+# broken libraries are named exactly as before
+mv "$CLO/gamma" "$CLO/gamma-moved"
+case_run "compact list: a missing library is still named as not served" 0 "! gamma: missing at $CLO/gamma" -- csess
+mv "$CLO/gamma-moved" "$CLO/gamma"
+# nothing under the home: every library keeps the per-line format and no home is claimed
+mkdir -p "$CL/empty-home"
+case_run "compact list: with no library under the home, each line keeps its path" 0 "alpha -> $CLB/alpha" -- csess "$CL/empty-home"
+case_run "compact list: ...and prints no library home" 1 "" -- csess_has "Library home:" "$CL/empty-home"
+
 # ---------------------------------------- read-only libraries: a consumer's copy (ADR-0020) ----
 # A library someone else publishes can be registered read-only. It is served as usual, but this
 # machine never curates it: the hook refuses commits, nothing writes into it, nothing nudges about it.
