@@ -6,6 +6,18 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `check-secrets` reads the text of a PDF (#293). A PDF keeps its page text in compressed streams, so the pattern, entropy and
+  PII passes saw only the raw bytes and an archived PDF that printed an e-mail address or a key passed `--file`,
+  `--worktree`, the pre-commit hook, `--all` and `--range`. Now a file whose first line holds `%PDF-` has its text extracted
+  with poppler's `pdftotext -layout` and the same three passes run over each page, in addition to the raw bytes, in every
+  gate mode (a history blob is written to a temp file for it). A hit is reported against the PDF with its page: `PII?
+  paper.pdf (page 2)`, `(staged, page 2)`, `(history <sha>, page 2)`. The passes still run once per scan (#278), the
+  `documents/` exemption (bare entropy only) holds for an archived PDF's text, and `lint-allow` clears an extracted line.
+  A PDF whose text cannot be had is `UNSCANNED` and blocks, like UTF-16, each with its own reason: pdftotext is not
+  installed; pdftotext could not read it (it exited non-zero: encrypted or damaged); or it has no text layer (only
+  whitespace came out: an image-only scan). There is no fallback extractor, and a damaged PDF that poppler partly reads
+  and exits 0 on is scanned on what it gave. `--redact` is a stdin filter and does not extract PDF text. This makes
+  poppler (`poppler-utils`) a requirement wherever `check-secrets` meets a PDF, so a library's CI job must install it.
 - The assertion lint judges a fetching Recheck asserted by an inline `python3 -c` or `awk` body by its string literals (#289).
   #275 reported a fetch with no `grep` fragment as `UNJUDGED` however plainly weak it was, so
   `curl -fsSL <page> | python3 -c 'import sys; sys.exit(0 if "Title" in sys.stdin.read() else 1)'` passed as
