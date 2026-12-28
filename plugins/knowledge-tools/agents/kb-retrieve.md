@@ -19,8 +19,8 @@ and a caller may also name it in the prompt. **If neither names the engine, stop
 workspace can hold an older one, and an answer from it looks exactly like a correct one. That
 happened — 25 of 25 sub-agents answered from the wrong corpus, and nothing reported it.
 
-**The libraries are the ones your context lists**, as `- <name> -> <absolute path>`: those
-registered on this machine. A library can live anywhere, so that list is the complete set, and
+**The libraries are the ones your context lists**, as a library home plus names (`name`, `name (dir x)`, or `name -> <absolute path>`): those
+registered on this machine. A name alone is at `<home>/<name>`; `(dir x)` is `<home>/x`. A library can live anywhere, so that list is the complete set, and
 there is no folder to search for others. **If your context names the engine but lists no
 libraries, stop and answer `library list unknown — not searched`.** Never Glob `<engine>/kb/` for
 them: it would find only the libraries that happen to sit there, and a partial set looks exactly

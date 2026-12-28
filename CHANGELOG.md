@@ -6,6 +6,13 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- Session start lists the libraries compactly: the library home once, then the names (#294). It printed
+  `- <name> -> <absolute path>` for every library, repeating the home on every line (2,425 characters for 25
+  libraries in a measured fixture). Now a library under the home is its bare name, `(read-only)` stays beside it,
+  a library whose folder is not named for it reads `name (dir folder)`, and one outside the home keeps
+  `name -> <path>`; the block falls to 704 characters. Paths are compared resolved, so a trailing slash or a symlink
+  does not move a library out of the home. With no library under the home the per-line format is unchanged.
+  Warnings for broken and unsupported-contract libraries are unchanged. `kb-retrieve` is told the new form.
 - `check-secrets` reads the text of a PDF (#293). A PDF keeps its page text in compressed streams, so the pattern, entropy and
   PII passes saw only the raw bytes and an archived PDF that printed an e-mail address or a key passed `--file`,
   `--worktree`, the pre-commit hook, `--all` and `--range`. Now a file whose first line holds `%PDF-` has its text extracted
