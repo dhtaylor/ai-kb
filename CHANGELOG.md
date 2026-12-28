@@ -6,6 +6,14 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- CI installs poppler (`poppler-utils`) before the secret scan, in the engine's workflow and in the library template
+  `documents/library-guardrails.yml` (#297). `check-secrets` reads a PDF's text with `pdftotext` (#293), and
+  `ubuntu-latest` does not ship it, so a PDF anywhere in a library's history would be `UNSCANNED` and fail the job.
+  The step stops the job with its reason if `pdftotext` is still missing after the install. In the engine's CI the
+  real-`pdftotext` case in `tests/run-checks` now runs instead of being skipped. **Upgrading:** a machine whose
+  libraries hold a PDF needs `poppler-utils` installed first (`sudo apt-get install poppler-utils`), or the
+  pre-commit hook blocks those PDFs as `UNSCANNED`; each library's copy of the template must take the new step
+  when it moves its pin to this release.
 - Session start lists the libraries compactly: the library home once, then the names (#294). It printed
   `- <name> -> <absolute path>` for every library, repeating the home on every line (2,425 characters for 25
   libraries in a measured fixture). Now a library under the home is its bare name, `(read-only)` stays beside it,

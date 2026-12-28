@@ -2837,6 +2837,18 @@ missing_scripts() {   # $1 = engine root; prints each referenced scripts/<name> 
 }
 case_run "every script the CI workflow and library template call exists" 0 "" -- missing_scripts "$ENGINE"
 
+# #297: check-secrets needs poppler's pdftotext to scan a PDF (#293), and ubuntu-latest does not ship
+# it, so a PDF anywhere in history would be UNSCANNED and fail the job. Each workflow must install
+# poppler-utils in a step that runs before the secret scan.
+poppler_first() {   # $1 = workflow; true when an apt-get install of poppler-utils precedes check-secrets
+  awk '/apt-get install .*poppler-utils/ && !p {p=NR} /scripts\/check-secrets/ && !s {s=NR}
+       END {exit !(p && s && p < s)}' "$1"
+}
+case_run "engine CI installs poppler-utils before the secret scan (#297)" 0 "" -- \
+  poppler_first "$ENGINE/.github/workflows/guardrails.yml"
+case_run "library CI template installs poppler-utils before the secret scan (#297)" 0 "" -- \
+  poppler_first "$ENGINE/documents/library-guardrails.yml"
+
 # ------------------------------------------------------------- kb-owner ----
 # GitHub resolves ownership by the LAST matching pattern, not the most specific.
 # A sweep that parses CODEOWNERS by eye gets this backwards and files findings

@@ -34,6 +34,15 @@ jobs:
         with:
           python-version: "3.x"
 
+      # check-secrets reads a PDF's text with poppler's pdftotext (#293), and ubuntu-latest
+      # does not ship poppler: without it every PDF in history is UNSCANNED and fails the scan.
+      # Stop here, with the reason, if the install did not give us pdftotext (#297).
+      - name: Install poppler (pdftotext)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
+          command -v pdftotext >/dev/null || { echo "::error::poppler-utils installed but pdftotext is not on PATH"; exit 1; }
+
       - name: Executable bits
         run: ./scripts/check-exec-bits
 
