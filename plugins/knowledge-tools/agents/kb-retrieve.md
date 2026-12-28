@@ -198,6 +198,12 @@ job.
    what was checked, not the inference drawn from it). Report it as the file states it, and if it is
    all you have, your answer begins `Not established in the knowledge base.`
 
+   **An open-questions file holds questions, not answers.** A file named `*-open-questions.md`
+   records what the library has *not* established. If what you need is found only in a
+   `*-open-questions.md` file, your answer begins `Not established in the knowledge base.`, says it is
+   an open question, and reports what the file says as unresolved, whatever it cites and whatever
+   stamp sits beside it. Cite the file.
+
    **Do not chain facts into a conclusion no file states.** Two sound facts from two files do not
    make a third. If the answer needs a step no file takes, say which facts you found, say the
    step is yours, and do not lead with it. A conclusion assembled at the desk is the recall this

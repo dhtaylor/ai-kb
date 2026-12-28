@@ -1030,6 +1030,21 @@ case_run "kb-retrieve: a section restamped since the failure is not reported as 
   krhas 'has a newer `Verified:` line'
 case_run "kb-retrieve: a failed check is never a reason to refuse" 0 "" -- \
   krhas "never refuse, withhold or soften a fact for a failed check"
+# #300: a state leaf records what is NOT established, and the engine already counts no stamp there.
+# The contract says so, kb-audit queues none of its Source: lines, and retrieval serves its content
+# as an open question, never as the answer. Instruction text is the thing under test, as above.
+CV="$ENGINE/CONVENTIONS.md"; KA="$ENGINE/plugins/knowledge-tools/skills/kb-audit/SKILL.md"
+fold_has() { tr -s ' \n' '  ' < "$1" | grep -qF -- "$2"; }
+case_run "CONVENTIONS §7: a state leaf needs no stamp, and one present certifies nothing (#300)" 0 "" -- \
+  bash -c 'sed -n "/^## 7\./,/^## 8\./p" "$1" | tr -s " \n" "  " | grep -qF "A state leaf needs no stamp." && sed -n "/^## 7\./,/^## 8\./p" "$1" | tr -s " \n" "  " | grep -qF "one that is present certifies nothing"' _ "$CV"
+case_run "CONVENTIONS §10: an open question is answered as not established (#300)" 0 "" -- \
+  bash -c 'sed -n "/^## 10\./,/^## 11\./p" "$1" | tr -s " \n" "  " | grep -qF "**On an open question:**"' _ "$CV"
+case_run "kb-audit: a state leaf is not missing currency (#300)" 0 "" -- \
+  fold_has "$KA" "**State leaves are not missing currency.**"
+case_run "kb-retrieve: an open-questions file holds questions, not answers (#300)" 0 "" -- \
+  krhas "**An open-questions file holds questions, not answers.**"
+case_run "kb-retrieve: content found only there begins Not established (#300)" 0 "" -- \
+  krhas 'found only in a `*-open-questions.md` file, your answer begins `Not established in the knowledge base.`'
 # #273 (contract 2.8): a PRACTICE section is served as an ordinary fact and named for what it is.
 case_run "kb-retrieve: a PRACTICE section is named a practice rule from observation, with its since: date" 0 "" -- \
   krhas 'a practice rule from observation, since <date>'

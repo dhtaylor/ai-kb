@@ -588,6 +588,12 @@ Verified: 2026-09-19 · by: agent · method: query
   section (§8, contract 2.8), to which currency does not apply. "Ahead of stale" is the claim, not
   "ahead of everything": a contradiction being actively served outranks both, and the full ordering
   belongs to the sweep that builds the queue.
+- **A state leaf needs no stamp.** `<domain>-open-questions.md` and `<domain>-contradictions.md` (§3)
+  record what the library has *not* established. A `Source:` line there says where a question came
+  from or where it could be settled, not what proves a claim, and a stamp would certify a question.
+  So none is required, none is counted as missing or stale, and one that is present certifies
+  nothing. When a question is settled, its answer moves to a fact file and is stamped there.
+  Retrieval reports what an open-questions file says as unresolved (§10).
   a sweep cannot flag what was never written.
 - **A floor over nothing is `unknown`.** If no section in the file carries a stamp — every claim in
   it became `CONFLICTED`, or none was ever stamped — the frontmatter reads `verified: unknown`. It
@@ -724,6 +730,9 @@ Every retrieval agent's body states, and every agent is held to:
   base"*, never with yes or no, and reports observed and believed-but-untested material as such.
   A session note is a record; distillation decides what in it is a fact, and retrieval must not
   promote what distillation refused.
+- **On an open question:** content found only in `<domain>-open-questions.md` is not an answer, whatever
+  it cites (§7). The answer begins *"Not established in the knowledge base"*, says the item is an open
+  question, reports what the file says as unresolved, and cites the file.
 - **On a hedge in any file:** a claim the file itself marks untested, inferred or probable is reported
   as such and never leads the answer — a `Verified:` stamp beside it dates what was checked, not what
   was inferred. **Never chain facts from two files into a conclusion neither states.**
