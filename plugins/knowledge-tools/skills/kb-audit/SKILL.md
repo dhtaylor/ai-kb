@@ -60,6 +60,11 @@ the retrieval agent its answer key. Report both.
 and per the contract §7 it surfaces **first** — a sweep cannot flag what was never written, so the
 absence is the finding.
 
+**State leaves are not missing currency.** `*-open-questions.md` and `*-contradictions.md` record what
+the library has not established (CONVENTIONS §7): a `Source:` line there says where a question came
+from, and no stamp applies. Do not queue one as an unstamped or stale fact, and do not count it. A
+stamp found in one certifies nothing and is not a finding either.
+
 **Practice rules are not missing currency.** A section marked `status: PRACTICE` (§8, contract 2.8)
 is a rule drawn from observed work, and no stamp or check applies to it: do not queue it as an
 unstamped fact, and do not count it among the stale or the unasserted. Queue one only for a defect

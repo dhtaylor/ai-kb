@@ -6,6 +6,13 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- State leaves need no stamps, and the contract now says so (#300). The engine already counted no `Source:` line in
+  `*-open-questions.md` or `*-contradictions.md` as unstamped or stale, but CONVENTIONS §7 never stated it, so a
+  kb-audit sweep raised "unstamped fact" records no other tool would, and libraries diverged on whether to stamp
+  them. §7 now says a state leaf needs no stamp and one present certifies nothing; a settled answer moves to a fact
+  file. kb-audit no longer queues them. §10 and kb-retrieve add a rule: content found only in an open-questions file
+  is reported as an open question, beginning `Not established in the knowledge base.` No contract change: stamps
+  already in a state leaf stay valid.
 - CI installs poppler (`poppler-utils`) before the secret scan, in the engine's workflow and in the library template
   `documents/library-guardrails.yml` (#297). `check-secrets` reads a PDF's text with `pdftotext` (#293), and
   `ubuntu-latest` does not ship it, so a PDF anywhere in a library's history would be `UNSCANNED` and fail the job.
