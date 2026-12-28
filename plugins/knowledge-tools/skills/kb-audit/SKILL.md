@@ -287,7 +287,7 @@ the script does that work and you do not:
   record (including each unsourced section) in Step 3's shape, with its id, owner, severity, age and
   escalation. Copy them into the packet as given. Judge and annotate them; re-deriving currency is not
   your job. You may drop one only with a stated reason in the Verdict section, never by silently
-  omitting it. If you judge one is really a `high-blast-radius` finding, drop it with that reason and
+  omitting it: the script puts back any record whose id your Verdict does not name, and says so. If you judge one is really a `high-blast-radius` finding, drop it with that reason and
   write the record as your own, below.
 - **Your own findings** (contradiction, uncorroborated, orphan, golden-set rot, index bloat, empty
   routed leaf, scope misfiling, transient content) are written with `id: PENDING` and a `hash_input:`

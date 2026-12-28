@@ -18,7 +18,9 @@ engine release it was last verified against in its own release notes.
   fill (no usable `hash_input:`, or an id that is not 8 lowercase hex) stays in the packet and is named in an
   "Unfilled records" line under the block. The script applies the cap (10 per owner, severity then unknown age then
   oldest then id) over all the records, removes those past it and lists them under the block as "Held back by the
-  cap". kb-audit's Prepare mode says so. Whether a sweep is due, and `--force`, are unchanged.
+  cap". No computed record is lost: when the model answers `NO ITEMS`, or writes no records block, the records are the
+  packet (unjudged, and said so), and one it drops without naming its id in the Verdict is restored and noted. Records
+  are written as the queue writes them, `owner: "@x"` quoted and `age: 21d`. kb-audit's Prepare mode says so. Whether a sweep is due, and `--force`, are unchanged.
 - State leaves need no stamps, and the contract now says so (#300). The engine already counted no `Source:` line in
   `*-open-questions.md` or `*-contradictions.md` as unstamped or stale, but CONVENTIONS §7 never stated it, so a
   kb-audit sweep raised "unstamped fact" records no other tool would, and libraries diverged on whether to stamp

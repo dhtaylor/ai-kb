@@ -139,9 +139,12 @@ def render_records(records) -> str:
     lines = []
     for r in records:
         lines.append(f"- id: {r['id']}")
-        for k, v in r.items():
-            if k != "id" and v != "":
-                lines.append(f"  {k}: " + (queue.scalar(v, True) if k in ("section", "source") else str(v)))
+        for k, v in r.items():      # as the queue writes them: owner quoted (a bare @ is reserved in YAML), age <n>d
+            if k == "id" or v == "":
+                continue
+            lines.append(f"  {k}: " + (queue.scalar(v, True) if k in ("section", "source")
+                                       else queue.scalar(v, False) if k == "owner"
+                                       else f"{v}d" if k == "age" and v != "unknown" else str(v)))
     return "\n".join(lines)
 
 
@@ -155,24 +158,40 @@ def _unquote(v: str) -> str:
     return re.sub(r"\\(.)", r"\1", v[1:-1]) if len(v) >= 2 and v[0] == v[-1] == '"' else v
 
 
-def finish_records(body: str, rules) -> str:
+def _block(lines):
+    """(heading, yaml fence open, fence close, next heading) line indexes of the `## Proposed queue
+    records` yaml block, or None when the body has no usable one."""
+    head = next((i for i, l in enumerate(lines) if l.strip().lower().startswith("## proposed queue records")), None)
+    if head is None:
+        return None
+    start = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("```yaml")), None)
+    nxt = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    if start is None or start > nxt:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("```")), None)
+    return None if end is None else (head, start, end, nxt)
+
+
+def finish_records(body: str, rules, recs=()) -> str:
     """Finish the model's `## Proposed queue records` yaml block (#299): compute the id of each
     `id: PENDING` record from its `hash_input:` (which is then removed), set a missing owner from its
     `file:`, apply Step 3's cap over every record, and say under the block what was held back and what
     could not be filled. A record whose id is neither PENDING nor 8 lowercase hex, or a PENDING one with
     no usable hash_input, is kept as written and named, never passed on quietly. The body is returned
-    unchanged when it has no such block."""
+    unchanged when it has no such block and there are no `recs`. `recs` are the records computed before the
+    run (currency_records): none may be lost, so a body with no block gets them appended, and one that
+    dropped a record its Verdict section does not name gets it back, each said under the block.
+    Everything then goes through the same checks and cap."""
     lines = body.split("\n")
-    head = next((i for i, l in enumerate(lines) if l.strip().lower().startswith("## proposed queue records")), None)
-    if head is None:
+    notes, appended = [], False
+    if recs and _block(lines) is None:
+        lines += ["", "## Proposed queue records", "```yaml", render_records(recs), "```", ""]
+        notes.append("The model wrote no records block, so these records are the script's, unjudged.")
+        appended = True
+    found = _block(lines)
+    if found is None:
         return body
-    start = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("```yaml")), None)
-    nxt = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    if start is None or start > nxt:
-        return body
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("```")), None)
-    if end is None:
-        return body
+    head, start, end, nxt = found
 
     pre, chunks = [], []
     for l in lines[start + 1:end]:
@@ -203,7 +222,7 @@ def finish_records(body: str, rules) -> str:
             continue                       # an id already proposed in this sweep is the same finding
         if why is None and "owner" not in rec:
             if rec.get("file"):
-                ch.append(f"  owner: {_owner(rules, rec['file'])}")
+                ch.append(f"  owner: {queue.scalar(_owner(rules, rec['file']), False)}")
                 rec["owner"] = _owner(rules, rec["file"])
             else:
                 why = "no owner, and no file: to resolve one from"
@@ -216,6 +235,20 @@ def finish_records(body: str, rules) -> str:
         good.append(((int(sev.group()) if sev else 99, age is not None, -int(age.group()) if age else 0, rid),
                      rid, rec, ch))
 
+    if not appended:      # a computed record the model dropped, and its Verdict does not name (the skill requires a reason)
+        have = seen | {rid for _, rid, *_ in unfilled}
+        verdict = "\n".join(lines[end + 1:])
+        back = [r for r in recs if r["id"] not in have and r["id"] not in verdict]
+        for r in back:
+            ch = render_records([r]).split("\n")
+            seen.add(r["id"])
+            sev = int(r["severity"])
+            good.append(((sev, r["age"] != "unknown", -r["age"] if r["age"] != "unknown" else 0, r["id"]),
+                         r["id"], {k: str(v) for k, v in r.items()}, ch))
+        if back:
+            notes.append(f"Restored ({len(back)}): " + ", ".join(r["id"] for r in back)
+                         + " — the model dropped them without a stated reason")
+
     good.sort(key=lambda g: g[0])          # severity, unknown age first, oldest first, id (Step 3)
     kept, held, per = [], [], {}
     for key, rid, rec, ch in good:
@@ -226,7 +259,6 @@ def finish_records(body: str, rules) -> str:
     out = lines[:start + 1] + [l for l in pre if l.strip()]
     out += [l for _, _, ch in kept for l in ch] + [ch_l for *_, ch in unfilled for ch_l in ch]
     out.append(lines[end])
-    notes = []
     if held:
         notes.append(f"Held back by the cap ({len(held)}; {CAP} per owner): " + "; ".join(
             f"{rid} ({r.get('category', '?')}, {r.get('file', '?')}, {r.get('section', '-')}, "
@@ -238,7 +270,7 @@ def finish_records(body: str, rules) -> str:
     return "\n".join(out + notes + tail + lines[nxt:])
 
 
-def prompt_for(skill: str, lib: pathlib.Path) -> str:
+def prompt_for(skill: str, lib: pathlib.Path, recs=()) -> str:
     name = SKILLS[skill]
     text = (f"PREPARE MODE for {name}.\n"
             f"Engine: {ENGINE}\nContract: {ENGINE / 'CONVENTIONS.md'}\nLibrary: {lib}\n"
@@ -247,7 +279,6 @@ def prompt_for(skill: str, lib: pathlib.Path) -> str:
             f"applied until a person reviews it. Your whole reply is the review packet's body, or "
             f"exactly NO ITEMS when there is nothing to propose.\n")
     if skill == "audit":
-        recs = currency_records(lib)
         text += ("\nThe mechanical checks of Step 1 were run for you; their results follow.\n\n"
                  + mechanical_checks(lib) + "\n"
                  + "\nThe currency records of Step 3 (unstamped fact, stale fact) were computed for you, "
@@ -316,7 +347,8 @@ def main(argv) -> int:
         return fail("claude not found: pass --claude PATH or set KB_CLAUDE")
     budget = opts.get("--budget-usd", "1.00")
     try:
-        prompt = prompt_for(skill, lib)
+        recs = currency_records(lib) if skill == "audit" else []
+        prompt = prompt_for(skill, lib, recs)
     except (ValueError, OSError) as e:
         return fail(f"{name}: could not compute the currency records ({e})")
     cmd = [claude, "-p", prompt, "--tools", TOOLS, "--add-dir", str(ENGINE),
@@ -333,12 +365,18 @@ def main(argv) -> int:
     if r.returncode != 0 or not isinstance(res, dict) or res.get("is_error"):
         return fail(f"the prepare run failed (exit {r.returncode}); no packet written")
     body = str(res.get("result") or "")
-    if body.strip() in ("", "NO ITEMS"):
+    if body.strip() in ("", "NO ITEMS") and recs:   # the computed records are the packet: none may be lost
+        body = ("\n".join([f"# Review packet: kb-audit, {name}", "", "## Step 1 results",
+                           "The model returned NO ITEMS; Step 1's results are in the prompt it was given.", "",
+                           "## Proposed queue records", "```yaml", render_records(recs), "```", "",
+                           "## Verdict and coverage",
+                           "The model proposed nothing, so these records are the script's only, unjudged."]))
+    elif body.strip() in ("", "NO ITEMS"):
         print(f"kb-prepare: {name}: the {packet} run found nothing to propose")
         return 0
 
     if skill == "audit":   # before the redaction, so it sees the text that is written (#299)
-        body = finish_records(body, kb_owner.rules(lib)[0])
+        body = finish_records(body, kb_owner.rules(lib)[0], recs)
     red = subprocess.run([str(SCRIPTS / "check-secrets"), "--redact"], input=body,
                          capture_output=True, text=True)
     if red.returncode == 2:
