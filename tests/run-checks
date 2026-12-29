@@ -4422,6 +4422,200 @@ case_run "kb-prepare audit: the model gets the mechanical checks' results, since
   grep -qF 'check-kb' "$STUB_LOG"
 git -C "$PL" checkout -q INDEX.md
 
+# #299: the audit's currency records, their ids and owners, and the cap, are computed here and not by
+# the model, which has no shell for sha1, kb-owner or the lease. A fixture with one unstamped Source:,
+# one stale unasserted stamp, one stamp a Recheck: defends (which must NOT be a record) and one
+# unsourced section, in a second file owned by someone else.
+sha8() { printf '%s' "$1" | sha1sum | cut -c1-8; }
+mkcur() { # mkcur <dir>: the library, committed, never swept, with CODEOWNERS
+  local d="$1"; build_clean "$d"
+  printf '%s\n' '* @alice' '/other.md @bob' > "$d/CODEOWNERS"
+  fm widgets general > "$d/widgets.md"
+  printf '# Widgets\n\n## Open\n\nA.\n\nSource: [[vendor-docs]]\n\n## Old\n\nB.\n\nSource: manual\nVerified: 2026-09-22 · by: agent · method: manual\n\n## Kept\n\nC.\n\nSource: [[site]]\nVerified: 2026-09-22 · by: agent · method: manual\nRecheck: grep -q "widgets" widgets.md\n' >> "$d/widgets.md"
+  fm other general > "$d/other.md"; printf '# Other\n\n## Loose\n\nD.\n' >> "$d/other.md"
+  printf '%s\n' '- [other](other.md) — o' >> "$d/INDEX.md"
+  git -C "$d" add -A && git -C "$d" -c user.email=t@t -c user.name=t commit -qm init
+}
+CUR="$PK/kb/cur"; mkcur "$CUR"
+CUROUT="$PK/out-cur"; printf 'NO ITEMS\n' > "$PK/none"
+rm -f "$STUB_LOG"
+STUB_RESULT="$PK/none" prep audit "$CUR" --out "$CUROUT" >/dev/null 2>&1
+# What the prompt's records say, one line each: id, category, owner, severity, age, escalate.
+cat > "$PK/prompt_records.py" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/scripts")
+from kbengine import queue
+for r in sorted(queue.parse_records(open(sys.argv[2]).read()), key=lambda r: r["id"]):
+    print(r["id"], r["category"], r["owner"], r["severity"], r["age"], r["escalate"], sep="|")
+PY
+EXP=$(printf '%s\n' \
+  "$(sha8 'unstamped fact|widgets.md|Open|vendor-docs')|unstamped fact|@alice|4|unknown|false" \
+  "$(sha8 'stale fact|widgets.md|Old|manual')|stale fact|@alice|5|18d|true" \
+  "$(sha8 'unstamped fact|other.md|Loose')|unstamped fact|@bob|4|unknown|false" | sort)
+case_run "kb-prepare audit: the prompt holds exactly the expected currency records, ids and owners (#299)" 0 "" -- \
+  bash -c '[ "$(python3 -I "$1" "$2" "$3")" = "$4" ]' _ "$PK/prompt_records.py" "$ENGINE" "$STUB_LOG" "$EXP"
+case_run "kb-prepare audit: a stamp a passing Recheck: defends is not a record (#299)" 1 "" -- \
+  grep -qE 'section: "Kept"' "$STUB_LOG"
+case_run "kb-prepare audit: the prompt's records are in the queue's own shape (#299)" 0 "" -- \
+  grep -qxF -- "- id: $(sha8 'stale fact|widgets.md|Old|manual')" "$STUB_LOG"
+patch "$CUR/INDEX.md" "s/^last_swept: never\$/last_swept: $KB_TODAY/"
+rm -f "$STUB_LOG"
+case_run "kb-prepare audit: a sweep not due still runs no model, and computes no records (#299)" 0 "nothing to prepare" -- \
+  prep audit "$CUR" --out "$PK/out-notdue"
+case_run "kb-prepare audit: ...the model was never called (#299)" 1 "" -- test -e "$STUB_LOG"
+git -C "$CUR" checkout -q INDEX.md
+
+# The model's own records: id: PENDING plus a hash_input, which the script turns into an id and an owner.
+cat > "$PK/body-pending" <<'BODY'
+# Review packet: kb-audit, cur
+
+## Proposed queue records
+```yaml
+- id: PENDING
+  hash_input: "orphan|other.md|-"
+  category: orphan
+  status: open
+  file: other.md
+  severity: 6
+  age: unknown
+```
+Held back by the cap (0): I held back nothing.
+
+## Verdict and coverage
+fine
+BODY
+PF1="$PK/out-pend"
+STUB_RESULT="$PK/body-pending" prep audit "$CUR" --out "$PF1" --force >/dev/null 2>&1
+PEND=$(ls "$PF1"/cur/*-kb-audit.md 2>/dev/null | head -1)
+case_run "kb-prepare audit: a PENDING record gets the id of its hash_input (#299)" 0 "" -- \
+  grep -qxF -- "- id: $(sha8 'orphan|other.md|-')" "$PEND"
+case_run "kb-prepare audit: ...the owner from its file: (#299)" 0 "" -- grep -qxF '  owner: "@bob"' "$PEND"
+case_run "kb-prepare audit: ...and no hash_input is left in the packet (#299)" 1 "" -- grep -q 'hash_input' "$PEND"
+case_run "kb-prepare audit: ...and the model's own held-back line is gone (#299)" 1 "" -- grep -q 'I held back nothing' "$PEND"
+case_run "kb-prepare audit: ...no placeholder is left, so no unfilled line (#299)" 1 "" -- grep -q 'Unfilled records' "$PEND"
+case_run "kb-prepare audit: the filled packet's records read back through queue.parse_records (#299)" 0 "" -- \
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts")
+from kbengine import queue
+r = queue.parse_records(open(sys.argv[2]).read())
+o = [x for x in r if x["category"] == "orphan"]
+sys.exit(0 if len(o) == 1 and o[0]["owner"] == "@bob" and "hash_input" not in o[0] else 1)' "$ENGINE" "$PEND"
+
+# A placeholder the script cannot fill is flagged in the packet, not passed quietly.
+cat > "$PK/body-unfilled" <<'BODY'
+# Review packet: kb-audit, cur
+
+## Proposed queue records
+```yaml
+- id: TBD
+  category: orphan
+  file: other.md
+  severity: 6
+- id: PENDING
+  category: orphan
+  file: widgets.md
+  severity: 6
+- id: COMPUTE-1
+  hash_input: "orphan|widgets.md|-"
+  category: orphan
+  file: widgets.md
+  severity: 6
+```
+
+## Verdict and coverage
+fine
+BODY
+PF2="$PK/out-unf"
+STUB_RESULT="$PK/body-unfilled" prep audit "$CUR" --out "$PF2" --force >/dev/null 2>&1
+UNF=$(ls "$PF2"/cur/*-kb-audit.md 2>/dev/null | head -1)
+case_run "kb-prepare audit: a packet with unfillable placeholders is still written, exit 1 (#299)" 1 "packet written" -- \
+  env STUB_RESULT="$PK/body-unfilled" "$ENGINE/scripts/kb-prepare" audit "$CUR" --out "$PK/out-unf2" --force --claude "$PK/claude"
+case_run "kb-prepare audit: ...it names three unfilled records (#299)" 0 "" -- grep -qF 'Unfilled records (3)' "$UNF"
+case_run "kb-prepare audit: ...each by its placeholder (#299)" 0 "" -- \
+  bash -c 'grep -F "Unfilled records" "$1" | grep -F "id: TBD" | grep -F "id: PENDING" | grep -qF "id: COMPUTE-1"' _ "$UNF"
+
+# The cap: 10 per owner over all the records. 11 unstamped (severity 4, age unknown) and 1 stale
+# (severity 5, age 18) for @alice, and one for @bob: the two worst of alice's go, by Step 3's order.
+{ printf '# Review packet: kb-audit, cur\n\n## Proposed queue records\n```yaml\n'
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do
+    printf -- '- id: %s\n  category: unstamped fact\n  status: open\n  file: widgets.md\n  section: "Many"\n  source: "src%s"\n  severity: 4\n  owner: @alice\n  age: unknown\n  escalate: false\n' \
+      "$(sha8 "unstamped fact|widgets.md|Many|src$i")" "$i"
+  done
+  printf -- '- id: %s\n  category: stale fact\n  status: open\n  file: widgets.md\n  section: "Old"\n  source: "manual"\n  severity: 5\n  owner: @alice\n  age: 18\n  escalate: true\n' \
+    "$(sha8 'stale fact|widgets.md|Old|manual')"
+  printf -- '- id: %s\n  category: stale fact\n  status: open\n  file: other.md\n  section: "Old"\n  source: "manual"\n  severity: 5\n  owner: @bob\n  age: 18\n  escalate: true\n' \
+    "$(sha8 'stale fact|other.md|Old|manual')"
+  printf '```\n\n## Verdict and coverage\nDropped %s and %s: out of this test'"'"'s scope.\n' \
+    "$(sha8 'unstamped fact|widgets.md|Open|vendor-docs')" "$(sha8 'unstamped fact|other.md|Loose')"; } > "$PK/body-cap"
+PF3="$PK/out-cap"
+STUB_RESULT="$PK/body-cap" prep audit "$CUR" --out "$PF3" --force >/dev/null 2>&1
+CAPF=$(ls "$PF3"/cur/*-kb-audit.md 2>/dev/null | head -1)
+LASTU=$(for i in 1 2 3 4 5 6 7 8 9 10 11; do sha8 "unstamped fact|widgets.md|Many|src$i"; done | sort | tail -1)
+STALEA=$(sha8 'stale fact|widgets.md|Old|manual')
+case_run "kb-prepare audit: the cap leaves 10 records for one owner and the other owner's (#299)" 0 "" -- \
+  bash -c '[ "$(grep -c "^- id: " "$1")" = 11 ]' _ "$CAPF"
+case_run "kb-prepare audit: ...the held-back line counts two (#299)" 0 "" -- grep -qF 'Held back by the cap (2' "$CAPF"
+case_run "kb-prepare audit: ...the stale record (severity 5) and the highest id at severity 4 are the ones held (#299)" 0 "" -- \
+  bash -c 'l=$(grep -F "Held back by the cap" "$1"); printf %s "$l" | grep -qF "$2" && printf %s "$l" | grep -qF "$3"' _ "$CAPF" "$LASTU" "$STALEA"
+case_run "kb-prepare audit: ...and neither is left in the block (#299)" 1 "" -- \
+  bash -c 'grep -qE "^- id: ($2|$3)$" "$1"' _ "$CAPF" "$LASTU" "$STALEA"
+
+# #299 follow-up: no precomputed record may be lost, and the queue's own format is kept (owner quoted,
+# age as <n>d).
+case_run "kb-prepare audit: the prompt writes an owner quoted and an age as <n>d (#299)" 0 "" -- \
+  bash -c 'grep -qxF "  owner: \"@alice\"" "$1" && grep -qxF "  age: 18d" "$1" && grep -qxF "  age: unknown" "$1"' _ "$STUB_LOG"
+case_run "kb-prepare audit: an owner filled in is quoted too (#299)" 0 "" -- grep -qxF '  owner: "@bob"' "$PEND"
+IDOPEN=$(sha8 'unstamped fact|widgets.md|Open|vendor-docs'); IDOLD=$(sha8 'stale fact|widgets.md|Old|manual')
+IDLOOSE=$(sha8 'unstamped fact|other.md|Loose')
+# (a) the model says NO ITEMS, and the library has records: they are the packet, unjudged.
+case_run "kb-prepare audit: NO ITEMS with computed records still writes a packet, exit 1 (#299)" 1 "packet written" -- \
+  env STUB_RESULT="$PK/none" "$ENGINE/scripts/kb-prepare" audit "$CUR" --out "$PK/out-a" --force --claude "$PK/claude"
+PA=$(ls "$PK/out-a"/cur/*-kb-audit.md 2>/dev/null | head -1)
+case_run "kb-prepare audit: ...all three records are in it (#299)" 0 "" -- \
+  bash -c 'for i in "$2" "$3" "$4"; do grep -qxF -- "- id: $i" "$1" || exit 1; done' _ "$PA" "$IDOPEN" "$IDOLD" "$IDLOOSE"
+case_run "kb-prepare audit: ...in the skill's shape, saying they are the script's and unjudged (#299)" 0 "" -- \
+  bash -c 'grep -qF "# Review packet: kb-audit, cur" "$1" && grep -qxF "## Proposed queue records" "$1" && grep -qxF "## Verdict and coverage" "$1" && grep -qF "unjudged" "$1"' _ "$PA"
+case_run "kb-prepare audit: ...and reads back through queue.parse_records (#299)" 0 "" -- \
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts")
+from kbengine import queue
+sys.exit(0 if len(queue.parse_records(open(sys.argv[2]).read())) == 3 else 1)' "$ENGINE" "$PA"
+NOCH="$PK/kb/nochange"; build_clean "$NOCH" --stamp 2026-10-05; git -C "$NOCH" -c user.email=t@t -c user.name=t commit -qm init
+case_run "kb-prepare audit: NO ITEMS with no computed records is still exit 0, no packet (#299)" 0 "nothing to propose" -- \
+  env STUB_RESULT="$PK/none" "$ENGINE/scripts/kb-prepare" audit "$NOCH" --out "$PK/out-a2" --force --claude "$PK/claude"
+# (b) a body with no records block gets the records appended.
+printf '# Review packet: kb-audit, cur\n\n## Verdict and coverage\nfine\n' > "$PK/body-noblock"
+STUB_RESULT="$PK/body-noblock" prep audit "$CUR" --out "$PK/out-b" --force >/dev/null 2>&1
+PB2=$(ls "$PK/out-b"/cur/*-kb-audit.md 2>/dev/null | head -1)
+case_run "kb-prepare audit: a body with no records block gets the computed records appended (#299)" 0 "" -- \
+  bash -c 'for i in "$2" "$3" "$4"; do grep -qxF -- "- id: $i" "$1" || exit 1; done; grep -qF "wrote no records block" "$1"' _ "$PB2" "$IDOPEN" "$IDOLD" "$IDLOOSE"
+# (c) a record dropped without a stated reason is restored; one the Verdict names is not.
+cat > "$PK/body-drop" <<BODY
+# Review packet: kb-audit, cur
+
+## Proposed queue records
+\`\`\`yaml
+- id: $IDOPEN
+  category: unstamped fact
+  status: open
+  file: widgets.md
+  section: "Open"
+  source: "vendor-docs"
+  severity: 4
+  owner: "@alice"
+  age: unknown
+  escalate: false
+\`\`\`
+
+## Verdict and coverage
+Dropped $IDOLD: its stamp was restamped by hand this morning.
+BODY
+STUB_RESULT="$PK/body-drop" prep audit "$CUR" --out "$PK/out-c" --force >/dev/null 2>&1
+PC=$(ls "$PK/out-c"/cur/*-kb-audit.md 2>/dev/null | head -1)
+case_run "kb-prepare audit: a record dropped with no stated reason is restored and noted (#299)" 0 "" -- \
+  bash -c 'grep -qxF -- "- id: $2" "$1" && grep -qF "Restored (1): $2" "$1"' _ "$PC" "$IDLOOSE"
+case_run "kb-prepare audit: ...one the Verdict gives a reason for is not (#299)" 1 "" -- grep -qxF -- "- id: $IDOLD" "$PC"
+case_run "kb-prepare audit: ...and the model's own record is kept once (#299)" 0 "" -- \
+  bash -c '[ "$(grep -c "^- id: $2\$" "$1")" = 1 ]' _ "$PC" "$IDOPEN"
+
 case_run "kb-apply list: a pending packet is listed, exit 1" 1 "pending" -- "$ENGINE/scripts/kb-apply" list
 case_run "kb-apply list: ...named by its path" 1 "$PKF" -- "$ENGINE/scripts/kb-apply" list
 case_run "schedulable: kb-apply list prints no packet text" 1 "exit=1" -- sched "$ENGINE/scripts/kb-apply" list

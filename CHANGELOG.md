@@ -6,6 +6,21 @@ engine release it was last verified against in its own release notes.
 
 ## Unreleased
 
+- `kb-prepare audit` computes the packet's currency records, ids, owners and cap itself (#299). The model runs with Read,
+  Grep and Glob only, so it could not make Step 3's sha1 ids, resolve owners with `kb-owner`, or tell a stale stamp a
+  `Recheck:` defends from one it does not, and packets carried `id: PENDING`/`TBD`/`COMPUTE-n`, no owners and a cap
+  nobody could apply. Now the script computes the `unstamped fact` records (one per unstamped `Source:` line, and one
+  per unsourced section) and the `stale fact` records (the stamps past their lease that no passing Recheck defends,
+  by the library's own horizon and short lease), with id, owner, severity, age and escalation, and puts them in the
+  prompt as it does Step 1's results. The model copies, judges and annotates them. A record the model writes itself
+  carries `id: PENDING` and a `hash_input:` (`<category>|<file>|<locus>`): after the run the script computes the id,
+  sets the owner from `file:` and removes the `hash_input:`, before the secret redaction. A placeholder it cannot
+  fill (no usable `hash_input:`, or an id that is not 8 lowercase hex) stays in the packet and is named in an
+  "Unfilled records" line under the block. The script applies the cap (10 per owner, severity then unknown age then
+  oldest then id) over all the records, removes those past it and lists them under the block as "Held back by the
+  cap". No computed record is lost: when the model answers `NO ITEMS`, or writes no records block, the records are the
+  packet (unjudged, and said so), and one it drops without naming its id in the Verdict is restored and noted. Records
+  are written as the queue writes them, `owner: "@x"` quoted and `age: 21d`. kb-audit's Prepare mode says so. Whether a sweep is due, and `--force`, are unchanged.
 - State leaves need no stamps, and the contract now says so (#300). The engine already counted no `Source:` line in
   `*-open-questions.md` or `*-contradictions.md` as unstamped or stale, but CONVENTIONS §7 never stated it, so a
   kb-audit sweep raised "unstamped fact" records no other tool would, and libraries diverged on whether to stamp
