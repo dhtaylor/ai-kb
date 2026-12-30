@@ -213,6 +213,10 @@ def _weak(root: pathlib.Path, sections: list) -> list:
         cmd = s["cmd"] or ""
         fetch, frag = FETCHER.search(cmd), grep_fragment(cmd)
         url = fetch and (URL.search(cmd, fetch.end()) or URL.search(cmd))
+        if url and frag:
+            # The fragment is the last grep's, so its page is the last URL before that grep, not the chain's first (#303).
+            fed = [m for m in URL.finditer(cmd, 0, [m.start() for m in re.finditer(r"\bgrep\b", cmd)][-1]) if fetch.start() <= m.start()]
+            url = fed[-1] if fed else url
         if url and all(reserved_url(u) for u in URL.findall(cmd)):
             continue                # every URL is under a TLD that cannot resolve: nothing is contacted, so nothing is judged (#288)
         where = f"{s['file'].relative_to(root)} § {s['heading']}"

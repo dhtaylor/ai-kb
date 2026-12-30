@@ -54,6 +54,37 @@ class Findings(unittest.TestCase):
         })
 
 
+class ChainPairing(Findings):
+    """#303: the last grep's fragment is paired with the URL of the fetch that feeds it, not the chain's first URL."""
+    def weak(self):
+        found = [{"file": f, "heading": sec.title, "line": st.line - 1, "cmd": st.recheck and st.recheck.cmd}
+                 for f in sorted(self.root.rglob("*.md"))
+                 for sec in factfiles.sections(f.read_text()) for st in sec.stamps]
+        return lint.assess(self.root, [s for s in found if s["cmd"]]).weak
+
+    def chain(self, first, last, frag=LONG):
+        return f"curl -fsSL {first} | grep -qF 'Short one' && curl -fsSL {last} | grep -qF '{frag}'"
+
+    def test_chains_ending_on_one_fragment_from_one_url_are_reused_and_name_it(self):
+        self.write("widgets.md", section("One", self.chain("https://example.com/a1", "https://example.com/b")))
+        self.write("gadgets.md", section("Two", self.chain("https://example.com/a2", "https://example.com/b")))
+        self.assertEqual(self.findings(), {"One": ["reused-fragment"], "Two": ["reused-fragment"]})
+        reused = [w for w in self.weak() if "one fragment backs" in w]
+        self.assertEqual(len(reused), 1)
+        self.assertIn("at https://example.com/b)", reused[0])
+
+    def test_one_first_url_and_one_fragment_from_different_urls_is_not_reused(self):
+        self.write("widgets.md", section("One", self.chain("https://example.com/a", "https://example.com/b")))
+        self.write("gadgets.md", section("Two", self.chain("https://example.com/a", "https://example.com/c")))
+        self.assertEqual(self.findings(), {"One": [], "Two": []})
+
+    def test_a_single_fetch_command_is_paired_as_before(self):
+        self.write("widgets.md", section("One", f"curl -fsSL https://example.com/b | grep -qF '{LONG}'"))
+        self.write("gadgets.md", section("Two", f"curl -fsSL https://example.com/b | grep -qF '{LONG}'"))
+        self.assertEqual(self.findings(), {"One": ["reused-fragment"], "Two": ["reused-fragment"]})
+        self.assertIn("at https://example.com/b)", [w for w in self.weak() if "one fragment backs" in w][0])
+
+
 class Unjudged(Findings):
     """#275: a Recheck that fetches a URL but has no grep fragment the lint can read is reported, not
     passed silently. It is a warning distinct from WEAK and demotes nothing: no finding kind."""
