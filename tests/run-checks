@@ -1396,6 +1396,21 @@ case_run "inline literals: a reserved-host stub is skipped entirely" 1 "" -- \
 case_run "inline literals: the three WEAK stamps are demoted, the UNJUDGED ones stay in coverage" 0 "assertion coverage 6 of 10 sourced sections" -- \
   "$ENGINE/scripts/kb-due" "$TMP/vinl" --nudge
 
+# #303: the reuse key and message pair the last grep's fragment with the URL of the fetch that feeds it, not the
+# chain's first URL: chains that begin at different URLs and end on one fragment from one page are reused, and
+# the message names that page.
+build_clean "$TMP/vchain"
+{
+  printf '\n## Chain one\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/a1 | grep -qF 'Overview' && curl -fsSL https://docs.widgets.dev/b | grep -qF '%s'\n" "$LONG"
+} >> "$TMP/vchain/widgets.md"
+fm gadgets general > "$TMP/vchain/gadgets.md"
+{ printf '# Gadgets\n\n## Chain two\n\nSource: manual\n%s\n' "$S"
+  printf "Recheck: curl -fsSL https://docs.widgets.dev/a2 | grep -qF 'Overview' && curl -fsSL https://docs.widgets.dev/b | grep -qF '%s'\n" "$LONG"; } >> "$TMP/vchain/gadgets.md"
+printf -- '- [gadgets](gadgets.md) — gadgets\n' >> "$TMP/vchain/INDEX.md"
+case_run "chained fetches: one fragment from one page is reused though the chains start apart, and names that page (#303)" 0 "('$LONG' at https://docs.widgets.dev/b)" -- \
+  "$ENGINE/scripts/kb-verify" "$TMP/vchain"
+
 # #288: a Recheck whose URLs are all under reserved, non-resolvable names (RFC 2606 / 6761) contacts nothing, so it
 # is not a fetching assertion: not WEAK, not reused, not UNJUDGED. One real URL among them and it is judged as before.
 build_clean "$TMP/vresv"
