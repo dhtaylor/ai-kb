@@ -1210,6 +1210,10 @@ sed -i 's/^name: widgets$/name: inner/' "$TMP/vsubdir/sub/inner.md"
 printf 'Recheck: [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vsubdir/sub" >> "$TMP/vsubdir/sub/inner.md"
 case_run "KB_FACT_DIR is the directory of the file that holds the Recheck (#274)" 0 "PASS sub/inner.md § Limits" -- \
   "$ENGINE/scripts/kb-verify" "$TMP/vsubdir" --all --yes
+build_clean "$TMP/vreldir"
+printf 'Recheck: [ -f "$KB_FACT_DIR/widgets.md" ] && [ "$KB_FACT_DIR" = "%s" ]\n' "$TMP/vreldir" >> "$TMP/vreldir/widgets.md"
+case_run "KB_FACT_DIR is absolute when the library is named by a relative path (#305)" 0 "PASS widgets.md § Limits" -- \
+  bash -c 'cd "$1" && "$2" vreldir --all --yes' _ "$TMP" "$ENGINE/scripts/kb-verify"
 
 # #270: a command that takes a library accepts a registered name as well as a path, resolved by one
 # helper (kbengine.registry.resolve). A name that is also a different path in the cwd is refused.

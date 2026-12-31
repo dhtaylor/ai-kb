@@ -284,7 +284,7 @@ def main(argv) -> int:
         for s in selected:
             try:
                 with tempfile.TemporaryDirectory(prefix="kb-verify-run-") as cwd:
-                    r = subprocess.run(s.cmd, shell=True, cwd=cwd, env={**env, "KB_FACT_DIR": str(s.file.parent)},
+                    r = subprocess.run(s.cmd, shell=True, cwd=cwd, env={**env, "KB_FACT_DIR": str(s.file.parent.absolute())},
                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
             except subprocess.TimeoutExpired:
                 r = None
